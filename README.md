@@ -207,6 +207,13 @@ The `-u watchpile` matters under Docker: without it, `docker compose exec` runs
 as root (the entrypoint only switches user for the main process), and the backup
 is born with the very ownership problem `PUID`/`PGID` exists to avoid.
 
+With the server **stopped**, copying the file works too — but look for a
+`watchpile.db-wal` next to it first. If there is one, it holds data that has not
+reached the `.db` yet, and the `.db` on its own may be incomplete or even empty:
+always copy both. Up to `0.2.2`, stopping the
+container always left one behind; later versions fold it into the `.db` on a
+normal stop.
+
 > **Do this before upgrading**, while the project is in `0.x`. There is no
 > migration upgrade test between versions, and migrations run on their own at
 > startup — if something goes wrong, the backup is what you have.
