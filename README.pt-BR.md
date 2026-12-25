@@ -204,6 +204,12 @@ No Windows o banco fica em `%APPDATA%\Watchpile\watchpile.db`.
 (o entrypoint só troca de usuário pro processo principal), e o backup nasce com
 o mesmo problema de dono que o `PUID`/`PGID` existe pra evitar.
 
+Com o servidor **parado**, copiar o arquivo também serve — mas veja antes se há
+um `watchpile.db-wal` ao lado. Se houver, ele guarda dado que ainda não chegou ao
+`.db`, e o `.db` sozinho pode estar incompleto ou até vazio: copie
+sempre os dois. Até a `0.2.2`, parar o container sempre deixava
+um para trás; as versões seguintes o juntam ao `.db` numa parada normal.
+
 > **Faça isso antes de atualizar de versão**, enquanto o projeto estiver em
 > `0.x`. Não há teste de upgrade de migration entre versões, e as migrations
 > rodam sozinhas ao subir — se algo der errado, o backup é o que existe.
