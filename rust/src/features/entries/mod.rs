@@ -15,14 +15,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
-    art, media_types,
+    art, import, media_types,
     piles::{Pile, membership},
     search,
     titles::{self, Title},
 };
 use crate::{
     App,
-    db::{Changes, contains, iso, owns},
+    db::{Changes, Instant, contains, iso, owns},
     error::Error,
     extract::{Body, Path, Query, Validate, present, search_term},
     session::User,
@@ -31,6 +31,8 @@ use crate::{
 pub fn router() -> Router<App> {
     Router::new()
         .route("/", get(list).post(create).delete(remove_all))
+        .route("/refresh", post(import::refresh_library))
+        .route("/fill", post(import::fill_missing))
         .route("/{id}", get(get_by_id).patch(update).delete(remove))
         .route("/{id}/history", get(history))
         .route("/{id}/progress", post(add_progress))
@@ -473,28 +475,6 @@ impl ToSql for Origin {
     }
 }
 
-/// Um instante como o JavaScript manda: ISO 8601, ou milissegundos.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Instant {
-    Millis(i64),
-    Text(String),
-}
-
-impl Instant {
-    fn to_seconds(&self, connection: &Connection) -> Result<i64> {
-        let seconds = match self {
-            Self::Millis(millis) => Some(millis.div_euclid(1000)),
-            // O SQLite também lê `now` e número solto, e aqui eles seriam engano.
-            Self::Text(text) if text.as_bytes().get(4) == Some(&b'-') => {
-                connection.query_row("SELECT unixepoch(?1)", [text], |row| row.get(0))?
-            }
-            Self::Text(_) => None,
-        };
-        seconds.ok_or_else(|| Error::bad_request("occurredAt is not a date").into())
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProgressChange {
@@ -525,10 +505,14 @@ async fn add_progress(
         .db
         .run(move |connection| {
             let transaction = connection.transaction()?;
-            let occurred_at = change
-                .occurred_at
-                .map(|instant| instant.to_seconds(&transaction))
-                .transpose()?;
+            let occurred_at = match change.occurred_at {
+                Some(instant) => Some(
+                    instant
+                        .to_seconds(&transaction)?
+                        .ok_or_else(|| Error::bad_request("occurredAt is not a date"))?,
+                ),
+                None => None,
+            };
             let entry = find(&transaction, id, user.id)?;
             let progress = entry
                 .progress
