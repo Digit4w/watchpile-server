@@ -15,12 +15,13 @@ também serve o cliente web oficial.
 > publicada e instaladores prontos — as seções abaixo abrem por eles, e o build
 > a partir do código-fonte continua documentado logo em seguida.
 >
-> **"Alpha" aqui não é modéstia, e o motivo é específico: não existe teste de
-> upgrade de migration entre versões.** Uma instalação que pule uma release
-> aplica as migrations em sequência e ninguém prova que a sequência funciona.
-> Quem tem centenas de obras importadas é quem mais sente se der errado —
-> **faça backup do `.db` antes de atualizar** (ver [Backup](#backup)). O `0.x`
-> do versionamento é o mesmo aviso, em forma legível por máquina.
+> **"Alpha" aqui não é modéstia, e o motivo é específico: o banco ainda muda de
+> formato entre versões.** Atualizar a partir de qualquer versão publicada,
+> pulando releases ou não, é testado antes de cada uma sair, mas com bibliotecas
+> inventadas, e não com a sua. Quem tem centenas de obras importadas é quem mais
+> sente se der errado — **faça backup do `.db` antes de atualizar** (ver
+> [Backup](#backup)). O `0.x` do versionamento é o mesmo aviso, em forma legível
+> por máquina.
 >
 > Duas coisas que você vai encontrar antes de qualquer feature: **nada é
 > assinado** (o Windows avisa que o publicador é desconhecido; o macOS só abre
@@ -211,8 +212,8 @@ sempre os dois. Até a `0.2.2`, parar o container sempre deixava
 um para trás; as versões seguintes o juntam ao `.db` numa parada normal.
 
 > **Faça isso antes de atualizar de versão**, enquanto o projeto estiver em
-> `0.x`. Não há teste de upgrade de migration entre versões, e as migrations
-> rodam sozinhas ao subir — se algo der errado, o backup é o que existe.
+> `0.x`. As migrations rodam sozinhas ao subir e depois delas não há volta para
+> a versão anterior — se algo der errado, o backup é o que existe.
 
 ## Configuração
 
