@@ -1,20 +1,24 @@
 //! A biblioteca: uma linha por obra, com o estado de quem a tem. As regras e os
 //! porquês estão em `src/features/entries/` do servidor Node.
 
+mod links;
+
 use anyhow::Result;
 use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, get, post, put},
 };
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, types::Assign};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
-    media_types,
+    art, media_types,
     piles::{Pile, membership},
+    search,
+    titles::{self, Title},
 };
 use crate::{
     App,
@@ -31,6 +35,13 @@ pub fn router() -> Router<App> {
         .route("/{id}/history", get(history))
         .route("/{id}/progress", post(add_progress))
         .route("/{id}/piles", get(list_piles))
+        .route("/{id}/links", get(links::list).post(links::create))
+        .route("/{id}/links/{provider}", delete(links::remove))
+        .route("/{id}/links/{provider}/primary", put(links::set_primary))
+        .route("/{id}/art", get(art::serve))
+        .route("/{id}/details", get(titles::of_entry))
+        .route("/{id}/units", get(titles::entry_units))
+        .route("/{id}/refresh", post(titles::refresh))
 }
 
 /// Uma obra sem dizer de quem ela é.
@@ -267,6 +278,18 @@ impl Validate for NewEntry {
     }
 }
 
+/// A obra que esta pessoa já tem com este vínculo.
+fn owner_of(
+    connection: &Connection,
+    source: &Source,
+    media_type: &str,
+    user_id: i64,
+) -> rusqlite::Result<Option<i64>> {
+    let id = source.external_id.as_str();
+    let owned = search::owned(connection, user_id, &source.provider, media_type, &[id])?;
+    Ok(owned.get(id).copied())
+}
+
 /// O provedor existe, e esta pessoa ainda não tem esta obra dele? O id externo só
 /// identifica a obra junto com o tipo.
 fn check_source(
@@ -283,15 +306,7 @@ fn check_source(
     if !known {
         return Err(Error::bad_request("Unknown provider").into());
     }
-    let owned: Option<i64> = connection
-        .query_row(
-            "SELECT entries.id FROM external_ids JOIN entries ON entries.id = external_ids.entry_id
-              WHERE entries.user_id = ?1 AND external_ids.provider = ?2
-                AND external_ids.media_type = ?3 AND external_ids.external_id = ?4",
-            (user_id, &source.provider, media_type, &source.external_id),
-            |row| row.get(0),
-        )
-        .optional()?;
+    let owned = owner_of(connection, source, media_type, user_id)?;
     match owned {
         Some(entry_id) => Err(Error::Refused(
             StatusCode::CONFLICT,
@@ -311,6 +326,11 @@ async fn create(
     State(app): State<App>,
     Body(entry): Body<NewEntry>,
 ) -> Result<(StatusCode, Json<Entry>), Error> {
+    let source = entry.source.as_ref().map(|source| Title {
+        provider: source.provider.clone(),
+        external_id: source.external_id.clone(),
+        media_type: entry.media_type.clone(),
+    });
     let created = app
         .db
         .run(move |connection| {
@@ -351,6 +371,7 @@ async fn create(
             Ok(created)
         })
         .await?;
+    art::warm(&app, source.into_iter().collect());
     Ok((StatusCode::CREATED, Json(created)))
 }
 

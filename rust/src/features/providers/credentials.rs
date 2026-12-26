@@ -3,11 +3,13 @@
 
 use std::{collections::HashMap, env, fs};
 
+use serde::Serialize;
 use serde_json::json;
 
 use crate::log::{Level, Log};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 pub enum Source {
     Env,
     File,

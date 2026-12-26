@@ -17,15 +17,31 @@ const NOT_HERE = [
   // Leem rota que ainda não foi portada.
   'continua servindo a biblioteca pela API',
   'exporta e importa de volta sem mudar nada',
-  // Espia o `fetch` do próprio processo. O aquecimento de arte entra junto com
-  // os provedores, com teste em Rust.
-  'cria dispara a busca sem segurar o 201',
   // Mexem na memória do processo do Node. `test/rust/network.test.ts` reinicia o
   // servidor de verdade.
   'reports a closed default where the control IS offered',
   'says the environment is what fixed the address',
   'saves, and says the change is waiting for a restart',
   'keeps the choice for the next read',
+  // Entra com o import, que é dono do trabalho em segundo plano.
+  'POST /api/entries/refresh',
+  // Mudam o ambiente do processo do Node. O `credentials.rs` prova a mesma ordem.
+  'env vence o que está no banco',
+  // Contam as consultas do Node ao banco.
+  'resolves the whole list without asking once per row',
+  // Chamam as funções do Node direto, sem passar pela API. `cargo test` e
+  // `test/rust/providers.test.ts` provam o mesmo do lado de cá.
+  'respeita o limitador, e o cache passa por cima dele',
+  'a CREDENCIAL não entra na chave',
+  'a mesma consulta em outra ordem é a MESMA entrada',
+  'a chave guardada vence a embutida',
+  'literal embutido vazio degrada',
+  'deriva o nome da env var',
+  'o prazo de resposta',
+  'o corpo do pedido',
+  'a auth por client-credentials',
+  'o alcance do catch de rede',
+  'a semeadura',
 ]
 
 const exe = process.platform === 'win32' ? '.exe' : ''
@@ -52,10 +68,14 @@ export default defineConfig({
       'src/features/auth/**/*.test.ts',
       'src/features/setup/**/*.test.ts',
       'src/features/piles/**/*.test.ts',
-      'src/features/entries/entries.test.ts',
+      'src/features/entries/**/*.test.ts',
       'src/features/home-widgets/**/*.test.ts',
       'src/features/media-types/**/*.test.ts',
       'src/features/preferences/**/*.test.ts',
+      'src/features/providers/**/*.test.ts',
+      'src/features/search/**/*.test.ts',
+      'src/features/titles/**/*.test.ts',
+      'src/features/art/art.test.ts',
       'src/features/notifications/**/*.test.ts',
       'src/features/network/**/*.test.ts',
       'src/features/logs/**/*.test.ts',

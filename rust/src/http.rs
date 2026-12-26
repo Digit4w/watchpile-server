@@ -1,10 +1,12 @@
 //! O que envolve toda rota: log, compressão, 404 e o cliente web.
 
 use std::{
+    any::Any,
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
+use anyhow::anyhow;
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -16,6 +18,7 @@ use axum::{
 use serde_json::json;
 use tower::{Layer, ServiceExt};
 use tower_http::{
+    catch_panic::CatchPanicLayer,
     compression::{
         CompressionLayer, Predicate,
         predicate::{NotForContentType, SizeAbove},
@@ -26,10 +29,10 @@ use tower_http::{
 
 use crate::{
     App,
-    error::Cause,
+    error::{Cause, Error},
     features::{
         auth, entries, export, home_widgets, logs, media_types, meta, network, notifications,
-        piles, preferences, setup, storage,
+        piles, preferences, providers, search, setup, storage,
     },
     log::Level,
 };
@@ -52,6 +55,8 @@ pub fn service(app: App) -> NormalizePath<Router> {
         .nest("/api/home-widgets", home_widgets::router())
         .nest("/api/media-types", media_types::router())
         .nest("/api/preferences", preferences::router())
+        .nest("/api/providers", providers::routes::router())
+        .nest("/api/search", search::router())
         .nest("/api/notifications", notifications::router())
         .nest("/api/network", network::router())
         .nest("/api/logs", logs::router())
@@ -59,6 +64,7 @@ pub fn service(app: App) -> NormalizePath<Router> {
         .nest("/api/export", export::router())
         .fallback(client_or_not_found)
         .method_not_allowed_fallback(client_or_not_found)
+        .layer(CatchPanicLayer::custom(panicked))
         .layer(middleware::from_fn_with_state(app.clone(), log_request))
         .layer(
             CompressionLayer::new().compress_when(
@@ -69,6 +75,17 @@ pub fn service(app: App) -> NormalizePath<Router> {
         )
         .with_state(app);
     NormalizePathLayer::trim_trailing_slash().layer(router)
+}
+
+/// Um pânico no meio de uma rota é uma falha nossa como as outras: 500 para quem
+/// pediu e o motivo no log. Sem isto a conexão só cairia.
+fn panicked(panic: Box<dyn Any + Send>) -> Response {
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("unknown");
+    Error::from(anyhow!("panicked: {message}")).into_response()
 }
 
 /// O build do cliente web, e o `index.html` para toda rota que é da SPA. Rota

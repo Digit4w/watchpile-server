@@ -6,7 +6,8 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
-use rusqlite::{Connection, OptionalExtension, ToSql, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, params_from_iter, types::Type};
+use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 struct Migration {
@@ -79,6 +80,14 @@ macro_rules! iso {
     };
 }
 pub(crate) use iso;
+
+/// Uma coluna que guarda JSON. A vazia é `null`, e só um `Option` a aceita.
+pub fn json<T: DeserializeOwned>(row: &Row, column: usize) -> rusqlite::Result<T> {
+    let text: Option<String> = row.get(column)?;
+    serde_json::from_str(text.as_deref().unwrap_or("null")).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(column, Type::Text, error.into())
+    })
+}
 
 /// O argumento de `LIKE … ESCAPE '\\'` que acha `term` em qualquer lugar.
 pub fn contains(term: &str) -> String {

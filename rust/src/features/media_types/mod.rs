@@ -13,13 +13,13 @@ use axum::{
     routing::{get, patch, put},
 };
 use indexmap::IndexMap;
-use rusqlite::{Connection, OptionalExtension, Row, types::Type};
+use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
     App,
-    db::Changes,
+    db::{self, Changes},
     error::Error,
     extract::{Body, Path, Query, Validate, check_locale, filled, present},
     session::{Admin, User},
@@ -82,13 +82,10 @@ fn resolve(names: &Names, viewer: Option<&str>, instance: &str) -> Option<Locali
 }
 
 fn from_row(row: &Row, viewer: Option<&str>, instance: &str) -> rusqlite::Result<MediaType> {
-    let parse_error = |column| {
-        move |error| rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(error))
-    };
     let slug: String = row.get(0)?;
     let chosen: Option<String> = row.get(4)?;
-    let providers: Vec<String> = serde_json::from_value(row.get(6)?).map_err(parse_error(6))?;
-    let names: Names = serde_json::from_value(row.get(7)?).map_err(parse_error(7))?;
+    let providers: Vec<String> = db::json(row, 6)?;
+    let names: Names = db::json(row, 7)?;
     Ok(MediaType {
         icon: row.get(1)?,
         counts_progress: row.get(2)?,

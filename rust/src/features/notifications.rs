@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use super::providers::credentials::{self, Source};
 use crate::{
     App,
-    db::iso,
+    db::{self, iso},
     error::Error,
     extract::{Body, Path, Query, Validate},
     log::{Level, Log},
@@ -301,6 +301,23 @@ fn reconcile(connection: &mut Connection, log: &Log, user: &User) -> Result<()> 
     Ok(())
 }
 
+/// Um aviso para o admin que aparece uma vez na vida da instalação, mesmo depois
+/// de dispensado.
+pub fn emit_once(
+    connection: &Connection,
+    kind: &'static str,
+    params: Value,
+    key: &str,
+) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO notifications (audience, severity, kind, params, dedupe_key)
+         SELECT 'instance', 'warning', ?1, ?2, ?3
+          WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE dedupe_key = ?3)",
+        (kind, params, key),
+    )?;
+    Ok(())
+}
+
 struct Condition {
     kind: &'static str,
     slug: String,
@@ -323,8 +340,8 @@ fn provider_conditions(connection: &Connection, log: &Log) -> Result<Vec<Conditi
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let slug: String = row.get(0)?;
-        let specs: Vec<Spec> = serde_json::from_value(row.get(2)?)?;
-        let stored: HashMap<String, String> = serde_json::from_value(row.get(3)?)?;
+        let specs: Vec<Spec> = db::json(row, 2)?;
+        let stored: HashMap<String, String> = db::json(row, 3)?;
         let sources: Vec<Source> = specs
             .iter()
             .map(|spec| credentials::resolve(log, &slug, &spec.key, &stored).source)

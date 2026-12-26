@@ -21,6 +21,11 @@ mudar uma linha, contra o binário daqui (`../vitest.rust.config.ts`). O
 `test/rust/handover.test.ts` cobre o que só aparece com os dois: trocar um pelo
 outro sem deslogar ninguém, e responder igual ao mesmo pedido.
 
+Os testes trocam o `fetch` do processo deles por um dublê. O servidor daqui, só na
+compilação de teste, manda para lá cada pedido que faria a um provedor
+(`../test/rust/app.ts`). O que os testes do Node provam por dentro, o
+`test/rust/providers.test.ts` prova pela API.
+
 **Portar uma feature é pôr os testes dela no `include` daquela configuração e
 fazer passar.** Rota que ainda não foi portada responde 404.
 
@@ -29,9 +34,11 @@ fazer passar.** Rota que ainda não foi portada responde 404.
 - [x] Base: banco, migrations, log, sessão, cliente web, `health`, `meta`, `auth`, `setup`
 - [x] `piles`, `entries`, `home-widgets`, `preferences`, `media-types`
 - [x] `notifications`, `network`, `logs`, `storage`, `export`
-- [ ] `providers`, `search`, `titles`, `art`, e com eles os vínculos da obra
-      (`/api/entries/{id}/links`) e o aquecimento da arte de obra nova
-- [ ] `import`, `updates`, e com ele o aviso de versão nova no sino
+- [x] `providers`, `search`, `titles`, `art`, os vínculos da obra e o aquecimento da
+      arte de obra nova
+- [ ] `import`, com `/api/entries/refresh` e `/api/entries/fill`, que rodam no mesmo
+      trabalho em segundo plano
+- [ ] `updates`, e com ele o aviso de versão nova no sino
 - [ ] O `openapi.json` nascer daqui, e a troca no Docker
 
 ## O que é compartilhado com o servidor Node
@@ -53,6 +60,10 @@ continua nascendo do `drizzle-kit`, e vale para os dois.
 | `occurredAt: null` | grava 1970 | conta como ausente: agora |
 | `occurredAt` sem fuso | hora local do servidor | UTC |
 | `occurredAt` que não é ISO 8601 (`2020`, `Sat, 02 May 2020`) | adivinha | 400 |
+| Jogo do IGDB sem data de lançamento | é de 1970 | fica sem ano |
+| Testar outras credenciais de quem troca chave por token | usa o token das antigas | troca pelas que foram digitadas |
+| A carta e o aquecimento pedem a mesma arte juntos | duas idas ao provedor | uma |
+| Número do provedor com mais de 19 dígitos | repassa | conta como desconhecido |
 | Falha interna | 500 com a mensagem do erro | 500 sem ela, que fica só no log |
 | `index.html` e os arquivos do cliente | sem regra de cache | `no-cache`: o navegador confere antes de reusar |
 | Variável de ambiente vazia | erro, ou zero | conta como ausente |

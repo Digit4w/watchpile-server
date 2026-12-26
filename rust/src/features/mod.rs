@@ -11,5 +11,7 @@ pub mod notifications;
 pub mod piles;
 pub mod preferences;
 pub mod providers;
+pub mod search;
 pub mod setup;
 pub mod storage;
+pub mod titles;

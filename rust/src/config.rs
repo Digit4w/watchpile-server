@@ -22,6 +22,8 @@ pub struct Config {
     pub host_control: bool,
     pub serve_client: bool,
     pub client_dist: PathBuf,
+    /// Desligado, a arte é buscada no provedor toda vez.
+    pub art_cache: bool,
     pub art_dir: PathBuf,
     pub art_max_bytes: u64,
     pub log_dir: PathBuf,
@@ -64,6 +66,7 @@ impl Config {
             client_dist: var("WATCHPILE_CLIENT_DIST_PATH")
                 .unwrap_or_else(|| "./client-dist".into())
                 .into(),
+            art_cache: choice(var, "WATCHPILE_ART_CACHE", "false", "true", true)?,
             art_dir: var("WATCHPILE_ART_CACHE_PATH")
                 .map_or_else(|| beside_database(&db_path, "art"), PathBuf::from),
             art_max_bytes: art_max_mb.saturating_mul(1024 * 1024),

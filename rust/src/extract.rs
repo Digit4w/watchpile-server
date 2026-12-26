@@ -2,8 +2,8 @@
 
 use axum::{
     Json,
-    extract::{self, FromRequest, FromRequestParts, Request},
-    http::{StatusCode, request::Parts},
+    extract::{self, FromRequest, FromRequestParts, OptionalFromRequest, Request},
+    http::{StatusCode, header::CONTENT_TYPE, request::Parts},
 };
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -24,20 +24,35 @@ impl<S: Send + Sync, T: DeserializeOwned + Validate> FromRequest<S> for Body<T> 
     async fn from_request(request: Request, state: &S) -> Result<Self, Error> {
         // Passa por um objeto antes do tipo, porque o serde aceitaria `[]` no lugar
         // de `{}`.
-        let Json(fields) = Json::<Map<String, Value>>::from_request(request, state)
-            .await
-            .map_err(|rejection| {
-                // 413 e 415 continuam sendo o que são. O resto é corpo errado.
-                let status = match rejection.status() {
-                    StatusCode::UNPROCESSABLE_ENTITY => StatusCode::BAD_REQUEST,
-                    status => status,
-                };
-                Error::refused(status, rejection.body_text())
-            })?;
+        let Json(fields) =
+            <Json<Map<String, Value>> as FromRequest<S>>::from_request(request, state)
+                .await
+                .map_err(|rejection| {
+                    // 413 e 415 continuam sendo o que são. O resto é corpo errado.
+                    let status = match rejection.status() {
+                        StatusCode::UNPROCESSABLE_ENTITY => StatusCode::BAD_REQUEST,
+                        status => status,
+                    };
+                    Error::refused(status, rejection.body_text())
+                })?;
         let body: T = serde_json::from_value(Value::Object(fields))
             .map_err(|error| Error::bad_request(error.to_string()))?;
         body.validate().map_err(Error::bad_request)?;
         Ok(Self(body))
+    }
+}
+
+/// Corpo que pode não vir. Quem o manda diz que é JSON.
+impl<S: Send + Sync, T: DeserializeOwned + Validate> OptionalFromRequest<S> for Body<T> {
+    type Rejection = Error;
+
+    async fn from_request(request: Request, state: &S) -> Result<Option<Self>, Error> {
+        if !request.headers().contains_key(CONTENT_TYPE) {
+            return Ok(None);
+        }
+        <Self as FromRequest<S>>::from_request(request, state)
+            .await
+            .map(Some)
     }
 }
 
