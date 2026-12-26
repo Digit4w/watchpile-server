@@ -30,3 +30,6 @@ data/logs-test/
 
 # artefato do `tsc -b` (build incremental) — local, nunca versionado
 *.tsbuildinfo
+
+# build do servidor em Rust (`rust/README.md`)
+rust/target/

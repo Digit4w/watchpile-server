@@ -1,8 +1,10 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
     environment: 'node',
+    // Estes sobem o servidor em Rust, e têm a configuração deles.
+    exclude: [...configDefaults.exclude, 'test/rust/**'],
     env: {
       WATCHPILE_DB_PATH: ':memory:',
       // O cache de arte escreve em disco de verdade — não há ':memory:' pra

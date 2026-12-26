@@ -26,6 +26,13 @@ Bun.serve     ❌  usar Hono com adapter Node
 
 O motivo é o Electron, que embute Node: API exclusiva do Bun não funciona dentro do app empacotado (brief, 3.2). Isto não é preferência, é requisito de portabilidade — e é o tipo de coisa que só quebra meses depois, na hora de empacotar.
 
+### O servidor em Rust, em construção — 26/12/2026
+
+Este servidor está sendo reescrito em Rust, em `rust/`, com a mesma API e o mesmo
+banco. **O de Node continua sendo o que sai nas releases** até o outro responder
+por tudo, então defeito se corrige aqui. O que já foi portado, como se confere e
+o que muda de propósito estão em [`rust/README.md`](rust/README.md).
+
 ## Estrutura
 
 ```

@@ -1,0 +1,52 @@
+# O servidor em Rust
+
+A reescrita do servidor do Watchpile, em fatias. **O que sai nas releases ainda é
+o de Node**, em `../src/`, e isso só muda quando este responder por tudo.
+
+A promessa é a mesma API e o mesmo banco. O cliente web não muda, e os dois
+servidores abrem o mesmo `.db`, em qualquer ordem, um de cada vez.
+
+## Rodar
+
+```bash
+cargo run --manifest-path rust/Cargo.toml   # as mesmas variáveis do de Node
+bun run test:rust                           # os testes do Node contra ele
+cargo test --manifest-path rust/Cargo.toml  # os dele
+```
+
+## Como se sabe que é a mesma API
+
+`bun run test:rust` roda os testes de HTTP que o servidor Node já tinha, sem
+mudar uma linha, contra o binário daqui (`../vitest.rust.config.ts`). O
+`test/rust/handover.test.ts` cobre o que só aparece com os dois: trocar um pelo
+outro sem deslogar ninguém, e responder igual ao mesmo pedido.
+
+**Portar uma feature é pôr os testes dela no `include` daquela configuração e
+fazer passar.** Rota que ainda não foi portada responde 404.
+
+## O que já foi portado
+
+- [x] Base: banco, migrations, log, sessão, cliente web, `health`, `meta`, `auth`, `setup`
+- [ ] `piles`, `entries`, `home-widgets`, `preferences`, `media-types`
+- [ ] `notifications`, `network`, `logs`, `storage`, `export`
+- [ ] `providers`, `search`, `titles`, `art`
+- [ ] `import`, `updates`
+- [ ] O `openapi.json` nascer daqui, e a troca no Docker
+
+## O que é compartilhado com o servidor Node
+
+As migrations (`../src/db/migrations`), a versão (`../package.json`) e o
+`../openapi.json` são embutidos no binário pela compilação. Migration nova
+continua nascendo do `drizzle-kit`, e vale para os dois.
+
+## O que muda de propósito
+
+| Caso | Node | Rust |
+| --- | --- | --- |
+| Corpo que não passa na validação | 400 com o erro cru do Zod | 400 com `{ "message": … }`, que é o que o contrato declara |
+| JSON quebrado | 500 | 400 |
+| Corpo que não é JSON | segue com o corpo vazio | 415 |
+| Falha interna | 500 com a mensagem do erro | 500 sem ela, que fica só no log |
+| `index.html` e os arquivos do cliente | sem regra de cache | `no-cache`: o navegador confere antes de reusar |
+| Variável de ambiente vazia | erro, ou zero | conta como ausente |
+| Resposta com menos de 1 KB | comprimida | crua |
