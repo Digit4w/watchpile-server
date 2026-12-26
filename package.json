@@ -20,6 +20,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/seed-demo.ts",
+    "db:fixture": "tsx scripts/upgrade-fixture.ts",
     "openapi:generate": "tsx scripts/generate-openapi.ts && biome format --write openapi.json",
     "electron:rebuild": "electron-rebuild -f -w better-sqlite3",
     "electron:dev": "cross-env NODE_OPTIONS=--import=tsx/esm electron electron/main.ts",

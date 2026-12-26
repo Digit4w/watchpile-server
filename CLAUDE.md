@@ -57,6 +57,7 @@ server/
 ├── scripts/
 │   ├── validate-commit-msg.sh
 │   ├── seed-demo.ts               # `bun run db:seed` — dado falso pra desenvolvimento
+│   ├── upgrade-fixture.ts         # `bun run db:fixture` — congela o banco desta versão pro teste de upgrade
 │   └── prepare-electron-dist.mjs  # copia migrations pra dist-electron/ (não é .ts, tsc não copia)
 ├── electron/
 │   └── main.ts      # wrapper — único arquivo que importa 'electron'
@@ -2024,9 +2025,9 @@ release nova é ELA.
 
 **`0.x` já é o contrato legível por máquina de "quebra sem aviso"**, e o
 `prerelease: true` é o legível por humano; empilhar `-alpha.1` diria a mesma
-coisa uma terceira vez. O que justifica os dois é que **não há teste de
-upgrade de migration entre versões** — e é isso, não a quantidade de
-features, que define o risco de quem já tem centenas de obras importadas.
+coisa uma terceira vez. O que justificava os dois era não haver **teste de
+upgrade de migration entre versões**, e ele existe desde 25/12/2026 (abaixo).
+Tirar o `prerelease` continua sendo decisão do dono, e não consequência do teste.
 
 `softprops/action-gh-release` cria a release; o job que publica
 (`publish-release`) depende dos três legs da matriz `electron` terem
@@ -2113,11 +2114,30 @@ cross-compile. Em 08/09/2026, com o corte da `0.1.0`: **começa em `0.x`**, os
 repositórios **ficam públicos**, e o **Docker Hub espera** deixar de ser versão
 de teste.
 
-**Segue em aberto, e é o que a palavra "alpha" existe pra cobrir: não há teste
-de upgrade de migration entre versões.** Uma instalação que pulou uma release
-aplica as migrations em sequência e ninguém prova que a sequência funciona —
-`drizzle` aplica em ordem e nada verifica o resultado. É a dívida mais cara que
-sobra depois do corte.
+**O upgrade entre versões tem teste desde 25/12/2026** (`test/upgrade.test.ts`).
+Cada arquivo de `test/upgrade/` é o banco que uma versão publicada deixou,
+gravado pelo código DELA e com dado inventado; o teste o entrega ao servidor de
+hoje, num processo de verdade. O que ele obriga:
+
+- **Ao cortar versão com migration nova, `bun run db:fixture`** depois de subir o
+  `package.json`. O teste fica vermelho até o arquivo existir. Versão sem
+  migration nova não precisa de um: a `0.2.1` e a `0.2.2` são cobertas pela
+  `0.2.3`
+- **Banco congelado não se edita nem se regenera**: ele é o passado, e o gerador
+  se recusa a sobrescrever
+- **Tabela nova entra no preenchimento** do `scripts/upgrade-fixture.ts`. Tabela
+  vazia reprova, porque vazia não prova nada
+- **Migration que muda dado de propósito** escreve a exceção no teste, com o
+  motivo
+- **`when` do journal cresce sempre.** O drizzle só aplica o que for mais novo
+  que a última aplicada, então uma data menor roda em quem instala e é PULADA,
+  sem erro, em quem atualiza
+
+O que ele não cobre: a volta para uma versão anterior, que não existe, e o
+tamanho, porque os bancos têm nove obras.
+
+**A suíte e o lint passaram a rodar no CI no mesmo dia** (`build.yml`, job
+`check`), e imagem e instalador dependem deles.
 
 **A ORDEM de promoção para a `main` inverte a regra de `dev`, e é mecânica:**
 `build.yml` faz checkout do cliente com `ref: github.base_ref || github.ref_name`,

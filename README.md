@@ -15,13 +15,13 @@ serves the official web client.
 > published image and there are ready-made installers — the sections below lead
 > with those, and building from source stays documented right after.
 >
-> **"Alpha" here is not modesty, and the reason is specific: there is no
-> migration upgrade test between versions.** An installation that skips a
-> release applies the migrations in sequence, and nobody has proven that
-> sequence works. Whoever has hundreds of imported titles is the one who feels
-> it most if it goes wrong — **back up the `.db` before upgrading** (see
-> [Backup](#backup)). The `0.x` in the version number is the same warning, in
-> machine-readable form.
+> **"Alpha" here is not modesty, and the reason is specific: the database
+> still changes shape between versions.** Upgrading from any published version,
+> skipping releases or not, is tested before each one ships, but against made-up
+> libraries and not yours. Whoever has hundreds of imported titles is the one
+> who feels it most if it goes wrong — **back up the `.db` before upgrading**
+> (see [Backup](#backup)). The `0.x` in the version number is the same warning,
+> in machine-readable form.
 >
 > Two things you will meet before any feature: **nothing is signed** (Windows
 > warns that the publisher is unknown; macOS only opens it with right-click →
@@ -214,9 +214,9 @@ always copy both. Up to `0.2.2`, stopping the
 container always left one behind; later versions fold it into the `.db` on a
 normal stop.
 
-> **Do this before upgrading**, while the project is in `0.x`. There is no
-> migration upgrade test between versions, and migrations run on their own at
-> startup — if something goes wrong, the backup is what you have.
+> **Do this before upgrading**, while the project is in `0.x`. Migrations run on
+> their own at startup and there is no going back to the previous version
+> afterwards — if something goes wrong, the backup is what you have.
 
 ## Configuration
 

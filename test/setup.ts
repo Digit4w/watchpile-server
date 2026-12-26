@@ -21,8 +21,15 @@ migrate(db, { migrationsFolder: './src/db/migrations' })
  *
  * Atribuição direta, e não `vi.spyOn`, de propósito: um `mockRestore()` de outro
  * teste volta para ESTE valor, e não para o `fetch` do Node.
+ *
+ * O loopback passa: é o servidor que o próprio teste subiu
+ * (`server-process.ts`), e não a rede.
  */
-globalThis.fetch = (async (input: RequestInfo | URL) => {
+const nodeFetch = globalThis.fetch
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).startsWith('http://127.0.0.1:')) {
+    return nodeFetch(input, init)
+  }
   throw new Error(
     `Teste tentou alcançar a rede: ${String(input)}. ` +
       'Injete um dublê (`fetchImpl`) ou espione `globalThis.fetch`.',
