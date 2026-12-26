@@ -26,6 +26,8 @@ pub struct Config {
     pub art_cache: bool,
     pub art_dir: PathBuf,
     pub art_max_bytes: u64,
+    /// `dono/repositório` no GitHub, onde sai versão nova.
+    pub update_repo: String,
     pub log_dir: PathBuf,
     pub log_max_bytes: u64,
     pub log_files: usize,
@@ -57,6 +59,12 @@ impl Config {
             bail!("WATCHPILE_ART_CACHE_MB must be at least 1");
         }
 
+        let update_repo =
+            var("WATCHPILE_UPDATE_REPO").unwrap_or_else(|| "Digit4w/watchpile-server".into());
+        if !is_repository(&update_repo) {
+            bail!("WATCHPILE_UPDATE_REPO must look like owner/repository, not \"{update_repo}\"");
+        }
+
         Ok(Self {
             port: parse(var, "PORT", 3210)?,
             log_level: parse(var, "LOG_LEVEL", Level::Info)?,
@@ -70,6 +78,7 @@ impl Config {
             art_dir: var("WATCHPILE_ART_CACHE_PATH")
                 .map_or_else(|| beside_database(&db_path, "art"), PathBuf::from),
             art_max_bytes: art_max_mb.saturating_mul(1024 * 1024),
+            update_repo,
             log_dir: var("WATCHPILE_LOG_PATH")
                 .map_or_else(|| beside_database(&db_path, "logs"), PathBuf::from),
             log_max_bytes: (log_max_mb * 1024.0 * 1024.0).round() as u64,
@@ -83,6 +92,17 @@ impl Config {
 /// precisa sobreviver junto dele mora ao lado.
 fn beside_database(db_path: &Path, name: &str) -> PathBuf {
     db_path.parent().unwrap_or(Path::new("")).join(name)
+}
+
+fn is_repository(text: &str) -> bool {
+    let named = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+    };
+    text.split_once('/')
+        .is_some_and(|(owner, repository)| named(owner) && named(repository))
 }
 
 fn parse<T: FromStr>(var: impl Fn(&str) -> Option<String>, name: &str, default: T) -> Result<T>
@@ -150,6 +170,8 @@ mod tests {
             ("WATCHPILE_ART_CACHE_MB", "0"),
             ("WATCHPILE_LOG_FILES", "0"),
             ("WATCHPILE_LOG_MAX_MB", "-1"),
+            ("WATCHPILE_UPDATE_REPO", "watchpile"),
+            ("WATCHPILE_UPDATE_REPO", "a/b/c"),
         ] {
             let error = config(&[(name, value)]).unwrap_err().to_string();
             assert!(error.contains(name), "{error}");

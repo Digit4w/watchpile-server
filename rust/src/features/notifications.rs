@@ -13,7 +13,10 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::providers::credentials::{self, Source};
+use super::{
+    providers::credentials::{self, Source},
+    updates::{self, Updates},
+};
 use crate::{
     App,
     db::{self, iso},
@@ -111,6 +114,9 @@ async fn list(
     if !(1..=200).contains(&query.limit) {
         return Err(Error::bad_request("limit must be between 1 and 200"));
     }
+    if user.is_admin {
+        updates::check_if_stale(&app).await?;
+    }
     let state = app.clone();
     let page = app
         .db
@@ -197,6 +203,9 @@ fn unread(connection: &Connection, user: &User) -> rusqlite::Result<Unread> {
 }
 
 async fn unread_count(user: User, State(app): State<App>) -> Result<Json<Unread>, Error> {
+    if user.is_admin {
+        updates::check_if_stale(&app).await?;
+    }
     let state = app.clone();
     let unread = app
         .db
@@ -274,26 +283,34 @@ fn reconcile(connection: &mut Connection, log: &Log, user: &User) -> Result<()> 
         return Ok(());
     }
     let transaction = connection.transaction()?;
+    let mut conditions = provider_conditions(&transaction, log)?;
+    if let Some((version, url)) = Updates::read(&transaction)?.news() {
+        conditions.push(Condition {
+            kind: "update-available",
+            // Nada está quebrado.
+            severity: "info",
+            params: json!({ "version": version, "url": url }),
+            // Cada versão avisa uma vez.
+            subject: version,
+        });
+    }
     let mut still_true = Vec::new();
-    for condition in provider_conditions(&transaction, log)? {
-        let key = format!("instance:{}:{}", condition.kind, condition.slug);
+    for condition in conditions {
+        let key = format!("instance:{}:{}", condition.kind, condition.subject);
         // Sem o `NOT EXISTS` cada leitura do sino gastaria um id.
         transaction.execute(
             "INSERT INTO notifications (audience, severity, kind, params, dedupe_key)
-             SELECT 'instance', 'warning', ?1, ?2, ?3
+             SELECT 'instance', ?1, ?2, ?3, ?4
               WHERE NOT EXISTS (SELECT 1 FROM notifications
-                                 WHERE dedupe_key = ?3 AND dismissed_at IS NULL)",
-            (
-                condition.kind,
-                json!({ "provider": condition.name, "providerSlug": condition.slug }).to_string(),
-                &key,
-            ),
+                                 WHERE dedupe_key = ?4 AND dismissed_at IS NULL)",
+            (condition.severity, condition.kind, condition.params, &key),
         )?;
         still_true.push(key);
     }
     transaction.execute(
         "UPDATE notifications SET dismissed_at = unixepoch()
-          WHERE dismissed_at IS NULL AND dedupe_key LIKE 'instance:provider-%'
+          WHERE dismissed_at IS NULL
+            AND (dedupe_key LIKE 'instance:provider-%' OR dedupe_key LIKE 'instance:update-%')
             AND dedupe_key NOT IN (SELECT value FROM json_each(?1))",
         [json!(still_true)],
     )?;
@@ -320,8 +337,10 @@ pub fn emit_once(
 
 struct Condition {
     kind: &'static str,
-    slug: String,
-    name: String,
+    severity: &'static str,
+    /// O que distingue esta condição das outras do mesmo tipo.
+    subject: String,
+    params: Value,
 }
 
 /// Provedor que serve algum tipo e está sem chave, ou com a que o produto
@@ -355,8 +374,9 @@ fn provider_conditions(connection: &Connection, log: &Log) -> Result<Vec<Conditi
         };
         conditions.push(Condition {
             kind,
-            name: row.get(1)?,
-            slug,
+            severity: "warning",
+            params: json!({ "provider": row.get::<_, String>(1)?, "providerSlug": slug }),
+            subject: slug,
         });
     }
     Ok(conditions)

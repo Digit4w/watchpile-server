@@ -38,7 +38,8 @@ fazer passar.** Rota que ainda não foi portada responde 404.
       arte de obra nova
 - [x] `import`, com `/api/entries/refresh` e `/api/entries/fill`, que rodam no mesmo
       trabalho em segundo plano
-- [ ] `updates`, e com ele o aviso de versão nova no sino
+- [x] `updates`, e com ele o aviso de versão nova no sino. Baixar e aplicar vem com o
+      desktop: como no Docker de hoje, a rota existe e recusa
 - [ ] O `openapi.json` nascer daqui, e a troca no Docker
 
 ## O que é compartilhado com o servidor Node
@@ -69,6 +70,9 @@ continua nascendo do `drizzle-kit`, e vale para os dois.
 | Import que falha no meio de um lote | fica o que já tinha entrado | o lote inteiro volta atrás |
 | Item nulo na lista do MyAnimeList ou do AniList | derruba o import | pula o item |
 | Progresso acima de 2⁶³ no CSV | aceita | vira problema da linha |
+| Desligar a consulta de versão nova enquanto ela responde | a resposta volta a aparecer | fica esquecida |
+| Tag de release que não é uma versão | pode esconder as outras | não disputa |
+| O sino aberto em duas abas, com a consulta vencida | duas consultas ao GitHub | uma |
 | Falha interna | 500 com a mensagem do erro | 500 sem ela, que fica só no log |
 | `index.html` e os arquivos do cliente | sem regra de cache | `no-cache`: o navegador confere antes de reusar |
 | Variável de ambiente vazia | erro, ou zero | conta como ausente |
