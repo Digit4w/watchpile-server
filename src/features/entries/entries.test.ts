@@ -593,6 +593,33 @@ describe('GET /api/entries', () => {
     ])
   })
 
+  it('puts the last updated title first by default', async () => {
+    const cookie = await signUp('fernando')
+    const { id } = await createEntry(cookie, {
+      mediaType: 'movie',
+      title: 'First',
+    })
+    await createEntry(cookie, { mediaType: 'movie', title: 'Second' })
+    // `updated_at` tem resolução de segundo: sem recuar as duas, a edição
+    // empataria com a criação e quem decidiria seria o `id`
+    db.update(entries)
+      .set({ updatedAt: new Date(0) })
+      .run()
+
+    const headers = { Cookie: cookie }
+    await app.request(`/api/entries/${id}`, {
+      method: 'PATCH',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: 7 }),
+    })
+
+    const res = await app.request('/api/entries', { headers })
+    expect(await res.json()).toMatchObject([
+      { title: 'First' },
+      { title: 'Second' },
+    ])
+  })
+
   it('sorts by most recently added, newest first', async () => {
     const cookie = await signUp('fernando')
     await createEntry(cookie, { mediaType: 'movie', title: 'First' })
