@@ -77,6 +77,11 @@ impl Log {
         self.redactor.register(secret);
     }
 
+    /// O texto sem segredo nenhum que este servidor conheça.
+    pub fn redact(&self, text: &str) -> String {
+        self.redactor.redact(text)
+    }
+
     /// `fields` é um objeto, e entra na linha antes da mensagem.
     pub fn write(&self, level: Level, message: &str, fields: Value) {
         if level < self.level {
@@ -95,7 +100,7 @@ impl Log {
         }
         line.insert("msg".into(), json!(message));
 
-        let mut text = self.redactor.redact(&Value::Object(line).to_string());
+        let mut text = self.redact(&Value::Object(line).to_string());
         text.push('\n');
         // Log que não consegue ser escrito não derruba o servidor.
         let _ = io::stdout().write_all(text.as_bytes());

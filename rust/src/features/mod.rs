@@ -1,8 +1,15 @@
+pub mod art;
 pub mod auth;
 pub mod entries;
+pub mod export;
 pub mod home_widgets;
+pub mod logs;
 pub mod media_types;
 pub mod meta;
+pub mod network;
+pub mod notifications;
 pub mod piles;
 pub mod preferences;
+pub mod providers;
 pub mod setup;
+pub mod storage;

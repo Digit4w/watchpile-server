@@ -22,6 +22,8 @@ pub struct Config {
     pub host_control: bool,
     pub serve_client: bool,
     pub client_dist: PathBuf,
+    pub art_dir: PathBuf,
+    pub art_max_bytes: u64,
     pub log_dir: PathBuf,
     pub log_max_bytes: u64,
     pub log_files: usize,
@@ -48,6 +50,11 @@ impl Config {
             bail!("WATCHPILE_LOG_FILES must be at least 1");
         }
 
+        let art_max_mb: u64 = parse(var, "WATCHPILE_ART_CACHE_MB", 256)?;
+        if art_max_mb == 0 {
+            bail!("WATCHPILE_ART_CACHE_MB must be at least 1");
+        }
+
         Ok(Self {
             port: parse(var, "PORT", 3210)?,
             log_level: parse(var, "LOG_LEVEL", Level::Info)?,
@@ -57,6 +64,9 @@ impl Config {
             client_dist: var("WATCHPILE_CLIENT_DIST_PATH")
                 .unwrap_or_else(|| "./client-dist".into())
                 .into(),
+            art_dir: var("WATCHPILE_ART_CACHE_PATH")
+                .map_or_else(|| beside_database(&db_path, "art"), PathBuf::from),
+            art_max_bytes: art_max_mb.saturating_mul(1024 * 1024),
             log_dir: var("WATCHPILE_LOG_PATH")
                 .map_or_else(|| beside_database(&db_path, "logs"), PathBuf::from),
             log_max_bytes: (log_max_mb * 1024.0 * 1024.0).round() as u64,
@@ -134,6 +144,7 @@ mod tests {
             ("PORT", "abc"),
             ("LOG_LEVEL", "loud"),
             ("WATCHPILE_SERVE_CLIENT", "yes"),
+            ("WATCHPILE_ART_CACHE_MB", "0"),
             ("WATCHPILE_LOG_FILES", "0"),
             ("WATCHPILE_LOG_MAX_MB", "-1"),
         ] {
