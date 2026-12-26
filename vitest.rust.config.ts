@@ -56,6 +56,13 @@ export default defineConfig({
         /^\.\.?\/.*\bapp\.js$/.test(id)
           ? join(import.meta.dirname, 'test/rust/app.ts')
           : null,
+      // Os testes esperam o import dando voltas no event loop, que é onde ele roda
+      // no Node. Aqui ele roda em outro processo, e uma volta precisa durar alguma
+      // coisa. Só no arquivo do teste: o `fetch` do Node usa a mesma função.
+      transform: (code, id) =>
+        /\/src\/.*\.test\.ts$/.test(id)
+          ? `const setImmediate = (next) => setTimeout(next, 20);${code}`
+          : null,
     },
   ],
   test: {
