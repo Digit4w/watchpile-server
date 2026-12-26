@@ -34,8 +34,26 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Nada se empacota nem se publica sem passar por aqui. Até 25/12/2026 a suíte
+  # só rodava no `pre-push` de quem empurrava, e `--no-verify` furava os dois; o
+  # teste de upgrade (`test/upgrade.test.ts`) guarda a biblioteca de quem
+  # atualiza, então ele precisa vir antes da release, e não depois.
+  check:
+    name: lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+
   docker:
     name: docker image
+    needs: check
     runs-on: ubuntu-latest
     # `packages: write` só é usado no push da main; declarar aqui é o escopo
     # mínimo do job, e o GITHUB_TOKEN dele não alcança mais nada.
@@ -132,6 +150,7 @@ jobs:
 
   electron:
     name: electron (${{ matrix.os }})
+    needs: check
     strategy:
       fail-fast: false
       # Fora da main empacota só no ubuntu (1x). macOS custa 10x e Windows 2x,
