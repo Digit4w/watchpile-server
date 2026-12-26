@@ -35,9 +35,15 @@ export default defineConfig({
       'src/routes/meta.test.ts',
       'src/features/auth/**/*.test.ts',
       'src/features/setup/**/*.test.ts',
+      'src/features/piles/**/*.test.ts',
+      'src/features/entries/entries.test.ts',
+      'src/features/home-widgets/**/*.test.ts',
     ],
-    // Lê toda rota do contrato, então só passa quando todas existirem.
-    testNamePattern: /^(?!.*continua servindo a biblioteca pela API)/,
+    // O primeiro lê toda rota do contrato, então só passa quando todas
+    // existirem. O segundo espia o `fetch` do próprio processo, e o aquecimento
+    // de arte entra junto com os provedores, com teste em Rust.
+    testNamePattern:
+      /^(?!.*(continua servindo a biblioteca pela API|cria dispara a busca sem segurar o 201))/,
     env: {
       WATCHPILE_SERVER_BIN: join(
         import.meta.dirname,

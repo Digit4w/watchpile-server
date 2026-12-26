@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, ToSql, params_from_iter};
 use sha2::{Digest, Sha256};
 
 struct Migration {
@@ -65,6 +65,76 @@ impl Db {
             Some(connection) => connection.close().map_err(|(_, error)| error.into()),
             None => Ok(()),
         }
+    }
+}
+
+/// Uma coluna de data como ela sai na API. No banco são segundos em UTC.
+macro_rules! iso {
+    ($column:literal) => {
+        concat!(
+            "strftime('%Y-%m-%dT%H:%M:%S.000Z', ",
+            $column,
+            ", 'unixepoch')"
+        )
+    };
+}
+pub(crate) use iso;
+
+/// O argumento de `LIKE … ESCAPE '\\'` que acha `term` em qualquer lugar.
+pub fn contains(term: &str) -> String {
+    let escaped = term
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
+/// Esta linha existe e é desta pessoa?
+pub fn owns(
+    connection: &Connection,
+    table: &'static str,
+    id: i64,
+    user_id: i64,
+) -> rusqlite::Result<bool> {
+    connection.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1 AND user_id = ?2)"),
+        [id, user_id],
+        |row| row.get(0),
+    )
+}
+
+/// As colunas de um PATCH: só o que veio no pedido.
+#[derive(Default)]
+pub struct Changes(Vec<(&'static str, Box<dyn ToSql>)>);
+
+impl Changes {
+    pub fn set(&mut self, column: &'static str, value: Option<impl ToSql + 'static>) {
+        if let Some(value) = value {
+            self.0.push((column, Box::new(value)));
+        }
+    }
+
+    /// Sem mudança nenhuma não toca em `updated_at`: a lista de quem ordena por
+    /// ele andaria sem ninguém ter pedido nada.
+    pub fn apply(
+        self,
+        connection: &Connection,
+        table: &'static str,
+        id: i64,
+    ) -> rusqlite::Result<()> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        let (columns, mut values): (Vec<_>, Vec<_>) = self.0.into_iter().unzip();
+        values.push(Box::new(id));
+        connection.execute(
+            &format!(
+                "UPDATE {table} SET {} = ?, updated_at = unixepoch() WHERE id = ?",
+                columns.join(" = ?, ")
+            ),
+            params_from_iter(values),
+        )?;
+        Ok(())
     }
 }
 

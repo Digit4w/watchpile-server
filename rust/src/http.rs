@@ -27,7 +27,7 @@ use tower_http::{
 use crate::{
     App,
     error::Cause,
-    features::{auth, meta, setup},
+    features::{auth, entries, home_widgets, meta, piles, setup},
     log::Level,
 };
 
@@ -44,6 +44,9 @@ pub fn service(app: App) -> NormalizePath<Router> {
         .route("/api/meta", get(meta::meta))
         .nest("/api/auth", auth::router())
         .nest("/api/setup", setup::router())
+        .nest("/api/piles", piles::router())
+        .nest("/api/entries", entries::router())
+        .nest("/api/home-widgets", home_widgets::router())
         .fallback(client_or_not_found)
         .method_not_allowed_fallback(client_or_not_found)
         .layer(middleware::from_fn_with_state(app.clone(), log_request))

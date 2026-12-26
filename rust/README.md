@@ -27,9 +27,11 @@ fazer passar.** Rota que ainda não foi portada responde 404.
 ## O que já foi portado
 
 - [x] Base: banco, migrations, log, sessão, cliente web, `health`, `meta`, `auth`, `setup`
-- [ ] `piles`, `entries`, `home-widgets`, `preferences`, `media-types`
+- [x] `piles`, `entries`, `home-widgets`
+- [ ] `preferences`, `media-types`
 - [ ] `notifications`, `network`, `logs`, `storage`, `export`
-- [ ] `providers`, `search`, `titles`, `art`
+- [ ] `providers`, `search`, `titles`, `art`, e com eles os vínculos da obra
+      (`/api/entries/{id}/links`) e o aquecimento da arte de obra nova
 - [ ] `import`, `updates`
 - [ ] O `openapi.json` nascer daqui, e a troca no Docker
 
@@ -46,6 +48,12 @@ continua nascendo do `drizzle-kit`, e vale para os dois.
 | Corpo que não passa na validação | 400 com o erro cru do Zod | 400 com `{ "message": … }`, que é o que o contrato declara |
 | JSON quebrado | 500 | 400 |
 | Corpo que não é JSON | segue com o corpo vazio | 415 |
+| Pedido sem sessão e com corpo inválido | 400 | 401 |
+| Id na URL como `1.0`, `1e0` ou `0x1` | lê como 1 | 400 |
+| Inteiro escrito como `5.0`, ou acima de 2⁵³ | aceita o primeiro, recusa o segundo | o contrário |
+| `occurredAt: null` | grava 1970 | conta como ausente: agora |
+| `occurredAt` sem fuso | hora local do servidor | UTC |
+| `occurredAt` que não é ISO 8601 (`2020`, `Sat, 02 May 2020`) | adivinha | 400 |
 | Falha interna | 500 com a mensagem do erro | 500 sem ela, que fica só no log |
 | `index.html` e os arquivos do cliente | sem regra de cache | `no-cache`: o navegador confere antes de reusar |
 | Variável de ambiente vazia | erro, ou zero | conta como ausente |
