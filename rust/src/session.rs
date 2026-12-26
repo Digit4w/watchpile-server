@@ -134,10 +134,7 @@ impl FromRequestParts<App> for Session {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Error> {
         <Self as OptionalFromRequestParts<App>>::from_request_parts(parts, app)
             .await?
-            .ok_or(Error::Refused(
-                StatusCode::UNAUTHORIZED,
-                "No active session".into(),
-            ))
+            .ok_or_else(|| Error::refused(StatusCode::UNAUTHORIZED, "No active session"))
     }
 }
 
@@ -160,9 +157,9 @@ impl FromRequestParts<App> for Admin {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Error> {
         let user = <User as FromRequestParts<App>>::from_request_parts(parts, app).await?;
         if !user.is_admin {
-            return Err(Error::Refused(
+            return Err(Error::refused(
                 StatusCode::FORBIDDEN,
-                "This is set by the server admin".into(),
+                "This is set by the server admin",
             ));
         }
         Ok(Self)

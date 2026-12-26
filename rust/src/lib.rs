@@ -4,6 +4,7 @@
 pub mod config;
 mod db;
 mod error;
+mod extract;
 mod features;
 mod http;
 mod log;

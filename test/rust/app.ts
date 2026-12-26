@@ -11,6 +11,15 @@ const server = await startServerProcess(dirname(env.WATCHPILE_DB_PATH))
 afterAll(() => server.stop('SIGTERM'))
 
 export default {
-  request: (path: string, init?: RequestInit) =>
-    fetch(`${server.url}${path}`, { redirect: 'manual', ...init }),
+  request: (path: string, init?: RequestInit) => {
+    // Alguns testes mandam `Content-Length: 0` junto de um corpo. Em memória
+    // ninguém olha, e numa conexão de verdade a requisição não termina nunca.
+    const headers = new Headers(init?.headers)
+    headers.delete('content-length')
+    return fetch(`${server.url}${path}`, {
+      redirect: 'manual',
+      ...init,
+      headers,
+    })
+  },
 }

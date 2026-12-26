@@ -16,7 +16,8 @@ use serde_json::json;
 use super::auth::Credentials;
 use crate::{
     App,
-    error::{Body, Error, Validate},
+    error::Error,
+    extract::{Body, Validate},
     password,
     session::{self, Admin, User},
 };

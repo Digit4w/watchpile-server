@@ -10,7 +10,8 @@ use serde::Deserialize;
 
 use crate::{
     App,
-    error::{Body, Error, Validate},
+    error::Error,
+    extract::{Body, Validate},
     password,
     session::{self, Session, User},
 };
@@ -75,10 +76,7 @@ async fn login(
     })
     .await
     .map_err(anyhow::Error::from)?
-    .ok_or(Error::Refused(
-        StatusCode::UNAUTHORIZED,
-        "Invalid credentials".into(),
-    ))?;
+    .ok_or_else(|| Error::refused(StatusCode::UNAUTHORIZED, "Invalid credentials"))?;
 
     let (id, secret) = (user.id, app.session_secret.clone());
     let cookie = app

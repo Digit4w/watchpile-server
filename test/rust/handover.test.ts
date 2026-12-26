@@ -166,3 +166,74 @@ it('responde o mesmo que o Node, do cabeçalho ao corpo', async () => {
   )
   expect(answers[1]).toEqual(answers[0])
 }, 20_000)
+
+/**
+ * O que os testes de cada feature não perguntam, e onde os dois já discordaram
+ * enquanto o Rust era escrito. A frase do 400 é diferente de propósito.
+ */
+it('lê e recusa as mesmas obras, pilhas e widgets que o Node', async () => {
+  const requests: [method: string, path: string, body?: unknown][] = [
+    ['POST', 'entries', { mediaType: 'anime', title: 'Árvore', rating: 8.7 }],
+    ['POST', 'entries', { mediaType: 'book', title: '100% a_b\\c', total: 3 }],
+    ['POST', 'entries', { mediaType: 'anime', title: 'nulo', source: null }],
+    ['POST', 'entries', { mediaType: 'anime', title: 'nulo', status: null }],
+    ['PATCH', 'entries/1', []],
+    ['PATCH', 'entries/1', { rating: null, timeSpent: 90 }],
+    ['PATCH', 'entries/1', { title: null }],
+    ['GET', 'entries?mediaType='],
+    ['GET', 'entries?mediaType=%20anime'],
+    ['GET', 'entries?q=%20100%25%20'],
+    ['GET', 'entries?q=a_b%5C'],
+    ['GET', 'entries?q=%C3%A1rvore'],
+    ['GET', 'entries?sort='],
+    [
+      'POST',
+      'entries/2/progress',
+      { delta: 2, occurredAt: '2020-02-03T04:05Z' },
+    ],
+    ['POST', 'entries/2/progress', { delta: -1, occurredAt: 1600000000123 }],
+    ['GET', 'entries/2/history'],
+    ['POST', 'piles', { name: 'a', description: '  ' }],
+    ['POST', 'piles', { name: 'b', removeWhenCompleted: null }],
+    ['PATCH', 'piles/1', { pinned: null }],
+    ['POST', 'piles/1/entries', { entryId: 2 }],
+    ['PATCH', 'piles/1/entries/2', {}],
+    ['GET', 'piles'],
+    ['POST', 'home-widgets', { type: 'grid', title: ' ', pileIds: [1, 1] }],
+    ['POST', 'home-widgets', { type: 'grid', filter: { mediaType: null } }],
+    ['POST', 'home-widgets', { type: 'grid', filter: { status: ['planned'] } }],
+    ['PATCH', 'home-widgets/1', { filter: null }],
+    ['GET', 'home-widgets'],
+    ['GET', 'home-widgets/1/entries'],
+    ['GET', 'home-widgets/2/entries'],
+  ]
+  const answers = await Promise.all(
+    [startNode, startRust].map(async (kind, index) => {
+      const at = join(dir, String(index))
+      mkdirSync(at)
+      const { url } = await start(kind, at)
+      const cookie = cookieOf(await post(`${url}/api/setup/account`, ACCOUNT))
+      const seen: unknown[] = []
+      for (const [method, path, body] of requests) {
+        const response = await fetch(`${url}/api/${path}`, {
+          method,
+          headers: { cookie, 'content-type': 'application/json' },
+          body: body && JSON.stringify(body),
+        })
+        const text = await response.text()
+        seen.push({
+          request: `${method} ${path} ${JSON.stringify(body)}`,
+          status: response.status,
+          body:
+            response.status === 400
+              ? null
+              : JSON.parse(text, (key, value) =>
+                  /^(created|updated)At$/.test(key) ? null : value,
+                ),
+        })
+      }
+      return seen
+    }),
+  )
+  expect(answers[1]).toEqual(answers[0])
+}, 20_000)
