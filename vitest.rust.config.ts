@@ -38,6 +38,8 @@ export default defineConfig({
       'src/features/piles/**/*.test.ts',
       'src/features/entries/entries.test.ts',
       'src/features/home-widgets/**/*.test.ts',
+      'src/features/media-types/**/*.test.ts',
+      'src/features/preferences/**/*.test.ts',
     ],
     // O primeiro lê toda rota do contrato, então só passa quando todas
     // existirem. O segundo espia o `fetch` do próprio processo, e o aquecimento

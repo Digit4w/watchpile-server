@@ -21,7 +21,7 @@ use crate::{
     App,
     db::{Changes, iso, owns},
     error::Error,
-    extract::{Body, Move, Path, Validate, present},
+    extract::{Body, Move, Path, Validate, filled, present},
     session::User,
 };
 
@@ -173,12 +173,6 @@ impl Filter {
     }
 }
 
-/// Título em branco é título nenhum.
-fn title(text: Option<String>) -> Option<String> {
-    text.map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
-}
-
 fn check_title(title: Option<&str>) -> Result<(), String> {
     if title.is_some_and(|title| title.encode_utf16().count() > 60) {
         return Err("title must have at most 60 characters".into());
@@ -256,7 +250,7 @@ async fn create(
                 (
                     user.id,
                     widget.r#type,
-                    title(widget.title),
+                    filled(widget.title),
                     json!(widget.filter),
                     widget.item_count,
                     widget.x,
@@ -372,7 +366,7 @@ async fn update(
             require(&transaction, id, user.id)?;
             let mut changes = Changes::default();
             changes.set("type", patch.r#type);
-            changes.set("title", patch.title.map(title));
+            changes.set("title", patch.title.map(filled));
             changes.set("filter", patch.filter.map(|filter| json!(filter)));
             changes.set("item_count", patch.item_count);
             changes.set("x", patch.x);
