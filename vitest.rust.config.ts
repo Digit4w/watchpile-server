@@ -12,6 +12,22 @@ import { defineConfig } from 'vitest/config'
  * `include` cresce uma feature por vez, e a reescrita termina quando ele for
  * igual ao do `vitest.config.ts`.
  */
+/** O que não roda contra o binário, e quem prova a mesma coisa. */
+const NOT_HERE = [
+  // Leem rota que ainda não foi portada.
+  'continua servindo a biblioteca pela API',
+  'exporta e importa de volta sem mudar nada',
+  // Espia o `fetch` do próprio processo. O aquecimento de arte entra junto com
+  // os provedores, com teste em Rust.
+  'cria dispara a busca sem segurar o 201',
+  // Mexem na memória do processo do Node. `test/rust/network.test.ts` reinicia o
+  // servidor de verdade.
+  'reports a closed default where the control IS offered',
+  'says the environment is what fixed the address',
+  'saves, and says the change is waiting for a restart',
+  'keeps the choice for the next read',
+]
+
 const exe = process.platform === 'win32' ? '.exe' : ''
 
 export default defineConfig({
@@ -40,12 +56,13 @@ export default defineConfig({
       'src/features/home-widgets/**/*.test.ts',
       'src/features/media-types/**/*.test.ts',
       'src/features/preferences/**/*.test.ts',
+      'src/features/notifications/**/*.test.ts',
+      'src/features/network/**/*.test.ts',
+      'src/features/logs/**/*.test.ts',
+      'src/features/storage/**/*.test.ts',
+      'src/features/export/**/*.test.ts',
     ],
-    // O primeiro lê toda rota do contrato, então só passa quando todas
-    // existirem. O segundo espia o `fetch` do próprio processo, e o aquecimento
-    // de arte entra junto com os provedores, com teste em Rust.
-    testNamePattern:
-      /^(?!.*(continua servindo a biblioteca pela API|cria dispara a busca sem segurar o 201))/,
+    testNamePattern: new RegExp(`^(?!.*(${NOT_HERE.join('|')}))`),
     env: {
       WATCHPILE_SERVER_BIN: join(
         import.meta.dirname,

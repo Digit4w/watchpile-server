@@ -180,7 +180,9 @@ it('lê e recusa as mesmas obras, pilhas e widgets que o Node', async () => {
     ['PATCH', 'entries/1', []],
     ['PATCH', 'entries/1', { rating: null, timeSpent: 90 }],
     ['PATCH', 'entries/1', { title: null }],
-    ['GET', 'entries?mediaType='],
+    // Pelo título: a ordem padrão é a última alteração, gravada em segundos, e
+    // os dois servidores podem editar a obra em segundos diferentes.
+    ['GET', 'entries?sort=title&mediaType='],
     ['GET', 'entries?mediaType=%20anime'],
     ['GET', 'entries?q=%20100%25%20'],
     ['GET', 'entries?q=a_b%5C'],

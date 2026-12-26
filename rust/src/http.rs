@@ -27,7 +27,10 @@ use tower_http::{
 use crate::{
     App,
     error::Cause,
-    features::{auth, entries, home_widgets, media_types, meta, piles, preferences, setup},
+    features::{
+        auth, entries, export, home_widgets, logs, media_types, meta, network, notifications,
+        piles, preferences, setup, storage,
+    },
     log::Level,
 };
 
@@ -49,6 +52,11 @@ pub fn service(app: App) -> NormalizePath<Router> {
         .nest("/api/home-widgets", home_widgets::router())
         .nest("/api/media-types", media_types::router())
         .nest("/api/preferences", preferences::router())
+        .nest("/api/notifications", notifications::router())
+        .nest("/api/network", network::router())
+        .nest("/api/logs", logs::router())
+        .nest("/api/storage", storage::router())
+        .nest("/api/export", export::router())
         .fallback(client_or_not_found)
         .method_not_allowed_fallback(client_or_not_found)
         .layer(middleware::from_fn_with_state(app.clone(), log_request))
@@ -90,6 +98,19 @@ async fn client_or_not_found(State(app): State<App>, request: Request) -> Respon
         Json(json!({ "message": format!("Not found: {path}") })),
     )
         .into_response()
+}
+
+/// Um arquivo para baixar, com o nome que o servidor escolheu.
+pub fn attachment(content_type: &'static str, name: &str, body: String) -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, content_type.to_owned()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}\""),
+        ),
+        (header::CACHE_CONTROL, "private, no-store".to_owned()),
+    ];
+    (headers, body).into_response()
 }
 
 /// O build do Vite é todo UTF-8, e o `ServeDir` não diz.
