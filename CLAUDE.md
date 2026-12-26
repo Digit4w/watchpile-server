@@ -1589,6 +1589,24 @@ servidor inteiro.
 Ligue WAL, e qualquer operação em lote — import, backfill de metadado, limpeza de
 cache — roda em pedaços, cedendo o loop entre eles.
 
+**E o `.db` tem que valer sozinho — 25/12/2026.** Em WAL o que se escreve fica no
+`-wal` até um checkpoint, e o automático só vem a cada ~4 MB: numa instalação
+pequena, nunca. O homelab tinha um `.db` de 4 KB **sem tabela nenhuma** ao lado de
+2,7 MB de `-wal`, e quem parasse o servidor e copiasse o `.db` levava um banco
+vazio. Três peças, e cada uma cobre o que as outras não alcançam:
+
+| Peça | Cobre |
+| --- | --- |
+| `wal_checkpoint(TRUNCATE)` depois das migrations (`db/client.ts`) | processo que foi MORTO: o próximo boot recolhe |
+| `process.once('exit', close)` (`db/client.ts`) | toda saída que emite `exit` |
+| `SIGTERM`/`SIGINT` → `process.exit(0)` (`src/index.ts`, só no módulo principal) | sinal, que sem handler mata o processo sem emitir `exit` |
+
+**O Node é o PID 1 do container, e PID 1 sem handler IGNORA `SIGTERM`** — medido,
+o `docker stop` esperava dez segundos e terminava em `SIGKILL` (exit 137); com o
+handler são 0,2s e exit 0. O Electron já fechava o banco ao sair, com ou sem isto.
+A rede é `test/shutdown.test.ts`, que sobe o servidor num processo de verdade e lê
+uma cópia só do `.db`.
+
 ## Contrato HTTP: quebrar aqui quebra instalações
 
 Servidor e cliente são repositórios independentes, atualizados por gente que não necessariamente atualiza os dois juntos. Mudança incompatível numa resposta ou num path **exige** footer `BREAKING CHANGE:` no commit, com instrução de migração.

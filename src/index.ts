@@ -39,6 +39,27 @@ export function startServer(): Promise<Listening> {
 const isMainModule = import.meta.url === `file://${process.argv[1]}`
 
 if (isMainModule) {
+  /**
+   * **Sem isto o processo não SAI, ele é morto** — e aí o banco não fecha
+   * (`db/client.ts`).
+   *
+   * No Docker é pior que um atalho perdido: o Node é o PID 1 do container, e o
+   * kernel não aplica a ação padrão de um sinal ao PID 1. O `SIGTERM` do
+   * `docker stop` era ignorado, e o container só caía no `SIGKILL`, dez
+   * segundos depois.
+   *
+   * Só aqui dentro, e não em `startServer()`: quem é dono do processo é quem
+   * decide como ele termina, e no Electron o dono é o Electron. Requisição em
+   * voo é cortada, como já era — esperar uma chamada a provedor seguraria a
+   * saída pelo prazo do provedor.
+   */
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => {
+      logger.info({ signal }, 'Watchpile server shutting down')
+      process.exit(0)
+    })
+  }
+
   const { port, host } = await startServer()
   // Pelo logger e não por `console.log`: é a primeira linha de cada boot, e é
   // ela que separa um restart do outro quando alguém lê o arquivo.

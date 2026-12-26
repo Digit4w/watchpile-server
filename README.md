@@ -11,7 +11,7 @@ the spirit of Yamtrack, Trakt and Suwayomi. One server, many clients: this
 repository exposes a documented HTTP API (`openapi.json`) and, by default, also
 serves the official web client.
 
-> **Current state: `v0.2.2`, a public test release.** There is a
+> **Current state: `v0.2.3`, a public test release.** There is a
 > published image and there are ready-made installers — the sections below lead
 > with those, and building from source stays documented right after.
 >
@@ -43,14 +43,14 @@ database container — SQLite is a file in the volume.
 
 ```bash
 docker run -d --name watchpile -p 3210:3210 -v ./data:/data \
-  ghcr.io/digit4w/watchpile:0.2.2
+  ghcr.io/digit4w/watchpile:0.2.3
 ```
 
 Or grab just the `compose.yaml` from this repository and swap `build: .` for
-`image: ghcr.io/digit4w/watchpile:0.2.2`. **You don't need to clone anything** —
+`image: ghcr.io/digit4w/watchpile:0.2.3`. **You don't need to clone anything** —
 the image already ships the web client inside.
 
-**Two tags, and the choice is about upgrading:** `:0.2.2` is what you pin in a
+**Two tags, and the choice is about upgrading:** `:0.2.3` is what you pin in a
 `compose.yaml` that must not change on its own; `:latest` follows along. While
 the project is in `0.x`, `:latest` may bring a breaking change — see the warning
 above.
@@ -206,6 +206,13 @@ On Windows the database sits in `%APPDATA%\Watchpile\watchpile.db`.
 The `-u watchpile` matters under Docker: without it, `docker compose exec` runs
 as root (the entrypoint only switches user for the main process), and the backup
 is born with the very ownership problem `PUID`/`PGID` exists to avoid.
+
+With the server **stopped**, copying the file works too — but look for a
+`watchpile.db-wal` next to it first. If there is one, it holds data that has not
+reached the `.db` yet, and the `.db` on its own may be incomplete or even empty:
+always copy both. Up to `0.2.2`, stopping the
+container always left one behind; later versions fold it into the `.db` on a
+normal stop.
 
 > **Do this before upgrading**, while the project is in `0.x`. There is no
 > migration upgrade test between versions, and migrations run on their own at
