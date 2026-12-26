@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Watchpile API",
-    "version": "0.2.0"
+    "version": "0.2.3"
   },
   "components": {
     "schemas": {
@@ -6134,12 +6134,10 @@
                     ]
                   },
                   "countsProgress": {
-                    "type": "boolean",
-                    "default": true
+                    "type": "boolean"
                   },
                   "tracksTime": {
-                    "type": "boolean",
-                    "default": false
+                    "type": "boolean"
                   },
                   "names": {
                     "type": "object",
