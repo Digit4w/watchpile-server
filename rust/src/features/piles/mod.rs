@@ -15,7 +15,7 @@ use crate::{
     App,
     db::{Changes, contains, iso, owns},
     error::Error,
-    extract::{Body, Path, Query, Validate, present, search_term},
+    extract::{Body, Path, Query, Validate, filled, present, search_term},
     session::User,
 };
 
@@ -172,12 +172,6 @@ async fn list(
     Ok(Json(piles))
 }
 
-/// Descrição em branco é descrição nenhuma.
-fn description(text: Option<String>) -> Option<String> {
-    text.map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
-}
-
 fn check_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
         return Err("name must not be empty".into());
@@ -214,7 +208,7 @@ async fn create(
                 (
                     user.id,
                     pile.name,
-                    description(pile.description),
+                    filled(pile.description),
                     pile.remove_when_completed,
                 ),
             )?;
@@ -269,7 +263,7 @@ async fn update(
             let now: i64 = connection.query_row("SELECT unixepoch()", [], |row| row.get(0))?;
             let mut changes = Changes::default();
             changes.set("name", patch.name);
-            changes.set("description", patch.description.map(description));
+            changes.set("description", patch.description.map(filled));
             changes.set("remove_when_completed", patch.remove_when_completed);
             changes.set(
                 "pinned_at",

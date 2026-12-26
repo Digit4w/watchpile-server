@@ -17,7 +17,7 @@ use super::auth::Credentials;
 use crate::{
     App,
     error::Error,
-    extract::{Body, Validate},
+    extract::{Body, Validate, check_locale},
     password,
     session::{self, Admin, User},
 };
@@ -109,27 +109,12 @@ struct InstanceSetup {
 
 impl Validate for InstanceSetup {
     fn validate(&self) -> Result<(), String> {
-        if !is_locale(&self.language) {
-            return Err("Locale must look like \"en\" or \"pt-BR\"".into());
-        }
+        check_locale(&self.language)?;
         if self.keep.is_empty() {
             return Err("Pick at least one media type".into());
         }
         Ok(())
     }
-}
-
-/// `en` ou `pt-BR`.
-fn is_locale(value: &str) -> bool {
-    let (language, region) = match value.split_once('-') {
-        Some((language, region)) => (language, Some(region)),
-        None => (value, None),
-    };
-    language.len() == 2
-        && language.bytes().all(|byte| byte.is_ascii_lowercase())
-        && region.is_none_or(|region| {
-            region.len() == 2 && region.bytes().all(|byte| byte.is_ascii_uppercase())
-        })
 }
 
 async fn instance(
@@ -173,19 +158,4 @@ async fn instance(
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_locale;
-
-    #[test]
-    fn accepts_only_the_catalog_locale_shape() {
-        for value in ["en", "pt-BR"] {
-            assert!(is_locale(value), "{value}");
-        }
-        for value in ["", "EN", "eng", "pt-br", "pt-", "pt-BR-x", "é"] {
-            assert!(!is_locale(value), "{value}");
-        }
-    }
 }

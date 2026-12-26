@@ -27,8 +27,7 @@ fazer passar.** Rota que ainda não foi portada responde 404.
 ## O que já foi portado
 
 - [x] Base: banco, migrations, log, sessão, cliente web, `health`, `meta`, `auth`, `setup`
-- [x] `piles`, `entries`, `home-widgets`
-- [ ] `preferences`, `media-types`
+- [x] `piles`, `entries`, `home-widgets`, `preferences`, `media-types`
 - [ ] `notifications`, `network`, `logs`, `storage`, `export`
 - [ ] `providers`, `search`, `titles`, `art`, e com eles os vínculos da obra
       (`/api/entries/{id}/links`) e o aquecimento da arte de obra nova

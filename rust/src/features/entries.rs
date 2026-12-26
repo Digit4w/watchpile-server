@@ -12,7 +12,10 @@ use rusqlite::{Connection, OptionalExtension, Row, ToSql, types::Assign};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::piles::{Pile, membership};
+use super::{
+    media_types,
+    piles::{Pile, membership},
+};
 use crate::{
     App,
     db::{Changes, contains, iso, owns},
@@ -219,12 +222,7 @@ fn check_total(total: i64) -> Result<(), String> {
 }
 
 fn check_media_type(connection: &Connection, slug: &str) -> Result<()> {
-    let known: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM media_types WHERE slug = ?1)",
-        [slug],
-        |row| row.get(0),
-    )?;
-    if known {
+    if media_types::exists(connection, slug)? {
         Ok(())
     } else {
         Err(Error::bad_request("Unknown media type").into())

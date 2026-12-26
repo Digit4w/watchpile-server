@@ -77,10 +77,33 @@ pub fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
+/// Texto em branco é texto nenhum.
+pub fn filled(text: Option<String>) -> Option<String> {
+    text.map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
 /// Caixa de busca vazia é o mesmo que não buscar.
 pub fn search_term<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
-    let term = String::deserialize(deserializer)?;
-    Ok(Some(term.trim().to_owned()).filter(|term| !term.is_empty()))
+    Option::deserialize(deserializer).map(filled)
+}
+
+/// `en` ou `pt-BR`.
+pub fn check_locale(value: &str) -> Result<(), String> {
+    let (language, region) = match value.split_once('-') {
+        Some((language, region)) => (language, Some(region)),
+        None => (value, None),
+    };
+    let is_locale = language.len() == 2
+        && language.bytes().all(|byte| byte.is_ascii_lowercase())
+        && region.is_none_or(|region| {
+            region.len() == 2 && region.bytes().all(|byte| byte.is_ascii_uppercase())
+        });
+    if is_locale {
+        Ok(())
+    } else {
+        Err("Locale must look like \"en\" or \"pt-BR\"".into())
+    }
 }
 
 /// O par `after` de quem reordena: atrás de qual obra ela fica, e nulo é o topo.
@@ -93,5 +116,20 @@ pub struct Move {
 impl Validate for Move {
     fn validate(&self) -> Result<(), String> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_locale;
+
+    #[test]
+    fn accepts_only_the_catalog_locale_shape() {
+        for value in ["en", "pt-BR"] {
+            assert!(check_locale(value).is_ok(), "{value}");
+        }
+        for value in ["", "EN", "eng", "pt-br", "pt-", "pt-BR-x", "é"] {
+            assert!(check_locale(value).is_err(), "{value}");
+        }
     }
 }
