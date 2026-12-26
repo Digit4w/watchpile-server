@@ -41,8 +41,12 @@ const NOT_HERE = [
   'a auth por client-credentials',
   'o alcance do catch de rede',
   'a semeadura',
-  // Lê todas as rotas, e `/api/updates` ainda não foi portada.
-  'continua servindo a biblioteca pela API',
+  // Chamam a consulta do Node direto. `test/rust/updates.test.ts` faz a daqui.
+  'picks the newest by VERSION, not the first in the list',
+  'ignores drafts',
+  'stamps the date even when the network fails',
+  // Instala a atualização, que é do desktop. Ele ainda não existe em Rust.
+  'says whether this install can apply one, so the screen does not guess',
 ]
 
 const exe = process.platform === 'win32' ? '.exe' : ''
@@ -83,6 +87,7 @@ export default defineConfig({
       'src/features/providers/**/*.test.ts',
       'src/features/search/**/*.test.ts',
       'src/features/titles/**/*.test.ts',
+      'src/features/updates/**/*.test.ts',
       'src/features/art/art.test.ts',
       'src/features/notifications/**/*.test.ts',
       'src/features/network/**/*.test.ts',

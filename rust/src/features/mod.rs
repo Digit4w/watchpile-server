@@ -16,3 +16,4 @@ pub mod search;
 pub mod setup;
 pub mod storage;
 pub mod titles;
+pub mod updates;
