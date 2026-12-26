@@ -89,7 +89,8 @@ impl Outbound {
         })
     }
 
-    async fn send(
+    /// Um pedido sem chave, cache nem teto: quem chama cuida disso.
+    pub async fn send(
         &self,
         method: Method,
         url: Url,

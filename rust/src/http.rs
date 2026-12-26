@@ -31,8 +31,8 @@ use crate::{
     App,
     error::{Cause, Error},
     features::{
-        auth, entries, export, home_widgets, logs, media_types, meta, network, notifications,
-        piles, preferences, providers, search, setup, storage,
+        auth, entries, export, home_widgets, import, logs, media_types, meta, network,
+        notifications, piles, preferences, providers, search, setup, storage,
     },
     log::Level,
 };
@@ -62,6 +62,7 @@ pub fn service(app: App) -> NormalizePath<Router> {
         .nest("/api/logs", logs::router())
         .nest("/api/storage", storage::router())
         .nest("/api/export", export::router())
+        .nest("/api/import", import::router())
         .fallback(client_or_not_found)
         .method_not_allowed_fallback(client_or_not_found)
         .layer(CatchPanicLayer::custom(panicked))

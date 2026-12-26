@@ -6,7 +6,7 @@ pub mod snapshot;
 
 use anyhow::Result;
 use axum::{Json, extract::State, http::StatusCode};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -37,6 +37,17 @@ pub struct Title {
     pub media_type: String,
 }
 
+impl Title {
+    /// Provedor, id externo e tipo, nesta ordem.
+    pub fn from_row(row: &Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            provider: row.get(0)?,
+            external_id: row.get(1)?,
+            media_type: row.get(2)?,
+        })
+    }
+}
+
 /// De qual vínculo a obra fala: o que foi pedido, o que a pessoa escolheu, ou o
 /// mais antigo. `None` é obra que não existe, de outra pessoa, ou sem vínculo.
 pub fn source_of(
@@ -54,13 +65,7 @@ pub fn source_of(
                        external_ids.created_at, external_ids.id
               LIMIT 1",
         )?
-        .query_row((entry_id, user_id, requested), |row| {
-            Ok(Title {
-                provider: row.get(0)?,
-                external_id: row.get(1)?,
-                media_type: row.get(2)?,
-            })
-        })
+        .query_row((entry_id, user_id, requested), Title::from_row)
         .optional()
 }
 
@@ -372,13 +377,7 @@ fn oldest_link(
                FROM external_ids JOIN entries ON entries.id = entry_id
               WHERE entry_id = ?1 AND user_id = ?2 ORDER BY external_ids.id LIMIT 1",
             [entry_id, user_id],
-            |row| {
-                Ok(Title {
-                    provider: row.get(0)?,
-                    external_id: row.get(1)?,
-                    media_type: row.get(2)?,
-                })
-            },
+            Title::from_row,
         )
         .optional()
 }

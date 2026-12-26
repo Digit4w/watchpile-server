@@ -21,6 +21,11 @@ db.update(providers)
   .set({ rateLimit: { perSecond: 1_000, burst: 1_000 } })
   .run()
 
+// Os testes esperam o import dando voltas no event loop, que é onde ele roda no
+// Node. Aqui ele roda em outro processo, e uma volta precisa durar alguma coisa.
+globalThis.setImmediate = ((next: () => void) =>
+  setTimeout(next, 20)) as unknown as typeof setImmediate
+
 // O de agora, e não o dublê que um teste vai pôr no lugar.
 const fetch = globalThis.fetch
 afterAll(async () => {

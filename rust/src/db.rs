@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params_from_iter, types::Type};
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
 struct Migration {
@@ -80,6 +80,28 @@ macro_rules! iso {
     };
 }
 pub(crate) use iso;
+
+/// Um instante como o JavaScript manda: ISO 8601, ou milissegundos.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum Instant {
+    Millis(i64),
+    Text(String),
+}
+
+impl Instant {
+    /// `None` quando o texto não é uma data.
+    pub fn to_seconds(&self, connection: &Connection) -> rusqlite::Result<Option<i64>> {
+        match self {
+            Self::Millis(millis) => Ok(Some(millis.div_euclid(1000))),
+            // O SQLite também lê `now` e número solto, e aqui eles seriam engano.
+            Self::Text(text) if text.as_bytes().get(4) == Some(&b'-') => connection
+                .prepare_cached("SELECT unixepoch(?1)")?
+                .query_row([text], |row| row.get(0)),
+            Self::Text(_) => Ok(None),
+        }
+    }
+}
 
 /// Uma coluna que guarda JSON. A vazia é `null`, e só um `Option` a aceita.
 pub fn json<T: DeserializeOwned>(row: &Row, column: usize) -> rusqlite::Result<T> {

@@ -255,10 +255,11 @@ async fn store(app: &App, title: &Title, image: Image) -> Result<Image> {
 }
 
 /// Enche o cache de uma obra: a arte e a cópia do detalhe, que saem da mesma
-/// resposta. Com `again` busca tudo de novo, mesmo o que já tem.
-pub async fn fill(app: &App, title: &Title, again: bool) -> Result<()> {
+/// resposta. Com `again` busca tudo de novo, mesmo o que já tem. Devolve se foi
+/// preciso buscar.
+pub async fn fill(app: &App, title: &Title, again: bool) -> Result<bool> {
     if !app.config.art_cache {
-        return Ok(());
+        return Ok(false);
     }
     let turn = app.filling.turn(title);
     let _turn = turn.lock().await;
@@ -277,10 +278,10 @@ pub async fn fill(app: &App, title: &Title, again: bool) -> Result<()> {
         })
         .await?;
     if has_art && has_snapshot && !again {
-        return Ok(());
+        return Ok(false);
     }
     let Some((provider, binding)) = definition(app, title).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let manner = Manner {
         patience: IN_BACKGROUND,
@@ -288,7 +289,7 @@ pub async fn fill(app: &App, title: &Title, again: bool) -> Result<()> {
     };
     let id = &title.external_id;
     let Ok(body) = detail::fetch(app, &provider, &binding, id, None, manner).await? else {
-        return Ok(());
+        return Ok(true);
     };
     let map = binding.detail_fields(&provider);
     let (key, work) = (title.clone(), Work::read(&body, map, &provider, id));
@@ -300,7 +301,26 @@ pub async fn fill(app: &App, title: &Title, again: bool) -> Result<()> {
     {
         store(app, title, image).await?;
     }
-    Ok(())
+    Ok(true)
+}
+
+/// O mesmo, para quem tem outras obras na fila: a falha de uma vai para o log.
+pub async fn fill_quietly(app: &App, title: &Title, again: bool) {
+    let fetched = fill(app, title, again).await.unwrap_or_else(|error| {
+        app.log.write(
+            Level::Error,
+            "art fill failed",
+            json!({
+                "provider": title.provider,
+                "externalId": title.external_id,
+                "err": { "message": format!("{error:#}") },
+            }),
+        );
+        true
+    });
+    if fetched {
+        tokio::time::sleep(PAUSE).await;
+    }
 }
 
 /// Busca as artes depois de responder. Quem adicionou a obra não espera a rede.
@@ -308,18 +328,7 @@ pub fn warm(app: &App, titles: Vec<Title>) {
     let app = app.clone();
     tokio::spawn(async move {
         for title in titles {
-            if let Err(error) = fill(&app, &title, false).await {
-                app.log.write(
-                    Level::Error,
-                    "art warm failed",
-                    json!({
-                        "provider": title.provider,
-                        "externalId": title.external_id,
-                        "err": { "message": format!("{error:#}") },
-                    }),
-                );
-            }
-            tokio::time::sleep(PAUSE).await;
+            fill_quietly(&app, &title, false).await;
         }
     });
 }

@@ -14,17 +14,16 @@ import { defineConfig } from 'vitest/config'
  */
 /** O que não roda contra o binário, e quem prova a mesma coisa. */
 const NOT_HERE = [
-  // Leem rota que ainda não foi portada.
-  'continua servindo a biblioteca pela API',
-  'exporta e importa de volta sem mudar nada',
   // Mexem na memória do processo do Node. `test/rust/network.test.ts` reinicia o
   // servidor de verdade.
   'reports a closed default where the control IS offered',
   'says the environment is what fixed the address',
   'saves, and says the change is waiting for a restart',
   'keeps the choice for the next read',
-  // Entra com o import, que é dono do trabalho em segundo plano.
-  'POST /api/entries/refresh',
+  // Fingem um servidor que caiu, ou param o import no meio, contando com o tempo
+  // de um processo só. `test/rust/import.test.ts` faz as duas coisas de verdade.
+  'fecha o ZUMBI na leitura',
+  'pede a parada, e o job termina como',
   // Mudam o ambiente do processo do Node. O `credentials.rs` prova a mesma ordem.
   'env vence o que está no banco',
   // Contam as consultas do Node ao banco.
@@ -42,6 +41,8 @@ const NOT_HERE = [
   'a auth por client-credentials',
   'o alcance do catch de rede',
   'a semeadura',
+  // Lê todas as rotas, e `/api/updates` ainda não foi portada.
+  'continua servindo a biblioteca pela API',
 ]
 
 const exe = process.platform === 'win32' ? '.exe' : ''
@@ -81,6 +82,7 @@ export default defineConfig({
       'src/features/logs/**/*.test.ts',
       'src/features/storage/**/*.test.ts',
       'src/features/export/**/*.test.ts',
+      'src/features/import/import.test.ts',
     ],
     testNamePattern: new RegExp(`^(?!.*(${NOT_HERE.join('|')}))`),
     env: {

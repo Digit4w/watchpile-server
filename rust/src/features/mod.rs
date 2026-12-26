@@ -3,6 +3,7 @@ pub mod auth;
 pub mod entries;
 pub mod export;
 pub mod home_widgets;
+pub mod import;
 pub mod logs;
 pub mod media_types;
 pub mod meta;

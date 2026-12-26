@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 
 use config::Config;
 use db::Db;
-use features::{art, network, providers::outbound::Outbound};
+use features::{art, import::jobs, network, providers::outbound::Outbound};
 use log::{Level, Log};
 
 pub const VERSION: &str = env!("WATCHPILE_VERSION");
@@ -66,6 +66,8 @@ impl Server {
         )
         .with_context(|| format!("cannot write logs to {}", config.log_dir.display()))?;
         let db = Db::open(&config.db_path)?;
+        db.run(|connection| Ok(jobs::close_interrupted(connection)?))
+            .await?;
         let session_secret = db.run(session::load_secret).await?;
         log.hide(&session_secret);
 
