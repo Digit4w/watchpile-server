@@ -9,6 +9,9 @@ import { join } from 'node:path'
  *
  * `root` é de qual CÓDIGO ele sobe. O padrão é este repositório; o gerador de
  * bancos de upgrade passa o checkout de uma versão antiga.
+ *
+ * `bin` troca o Node por um executável já compilado, que é o servidor em Rust
+ * (`vitest.rust.config.ts`). `null` é o Node, sempre.
  */
 export type ServerProcess = {
   url: string
@@ -39,11 +42,12 @@ function freePort() {
 export async function startServerProcess(
   dataDir: string,
   root = process.cwd(),
+  bin: string | null = process.env.WATCHPILE_SERVER_BIN ?? null,
 ): Promise<ServerProcess> {
   const port = await freePort()
   const child: ChildProcess = spawn(
-    process.execPath,
-    ['--import', 'tsx', '--import', NO_NETWORK, 'src/index.ts'],
+    bin ?? process.execPath,
+    bin ? [] : ['--import', 'tsx', '--import', NO_NETWORK, 'src/index.ts'],
     {
       cwd: root,
       env: {
