@@ -160,8 +160,8 @@ própria em Settings.
 ### Node direto (sem Docker, sem Electron)
 
 Para quem já tem um processo supervisor (PM2, systemd) e prefere não rodar
-Docker. É o mesmo binário dos outros dois modos — o que muda é só quem inicia
-o processo.
+Docker. É o servidor que o app de desktop roda, em Node. A imagem do Docker roda a
+mesma API reescrita em Rust, e os dois abrem o mesmo banco.
 
 ```bash
 git clone https://github.com/Digit4w/watchpile-server.git

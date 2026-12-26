@@ -1,7 +1,7 @@
 # O servidor em Rust
 
-A reescrita do servidor do Watchpile, em fatias. **O que sai nas releases ainda é
-o de Node**, em `../src/`, e isso só muda quando este responder por tudo.
+A reescrita do servidor do Watchpile. **É ele que roda na imagem do Docker.** O app
+de desktop continua com o de Node, em `../src/`, até existir o desktop em Rust.
 
 A promessa é a mesma API e o mesmo banco. O cliente web não muda, e os dois
 servidores abrem o mesmo `.db`, em qualquer ordem, um de cada vez.
@@ -40,7 +40,9 @@ fazer passar.** Rota que ainda não foi portada responde 404.
       trabalho em segundo plano
 - [x] `updates`, e com ele o aviso de versão nova no sino. Baixar e aplicar vem com o
       desktop: como no Docker de hoje, a rota existe e recusa
-- [ ] O `openapi.json` nascer daqui, e a troca no Docker
+- [x] A troca no Docker (`../Dockerfile`)
+- [ ] O `openapi.json` nascer daqui. Enquanto o de Node existir é ele quem o gera, e
+      gerar dos dois lados daria duas versões do contrato
 
 ## O que é compartilhado com o servidor Node
 
