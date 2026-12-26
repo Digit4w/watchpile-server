@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 
 use config::Config;
 use db::Db;
-use features::network;
+use features::{art, network, providers::outbound::Outbound};
 use log::{Level, Log};
 
 pub const VERSION: &str = env!("WATCHPILE_VERSION");
@@ -36,6 +36,8 @@ pub struct Inner {
     db: Db,
     log: Log,
     session_secret: String,
+    outbound: Outbound,
+    filling: art::Filling,
 }
 
 impl Deref for App {
@@ -82,6 +84,8 @@ impl Server {
             db,
             log,
             session_secret,
+            outbound: Outbound::new()?,
+            filling: art::Filling::default(),
         }));
         let service = ServiceExt::<Request>::into_make_service(http::service(app.clone()));
         // `axum::serve` não termina sozinho: erro de conexão ele trata e segue.
