@@ -760,3 +760,134 @@ mod tests {
         assert_eq!(ago(800 * 86_400), "2 years ago");
     }
 }
+
+pub mod notifications {
+    use super::number;
+    use crate::notifications::Age;
+    use watchpile_server::api::{Audience, Notification};
+
+    pub const TITLE: &str = "Notifications";
+    pub const UNREAD: &str = "Unread";
+    pub const DISMISS: &str = "Dismiss";
+    pub const SEE_ALL: &str = "See all";
+    pub const MORE: &str = "Load more";
+    pub const EMPTY: (&str, &str) = (
+        "You're all caught up",
+        "Alerts about this server, and imports that finish, show up here.",
+    );
+    pub const NO_MATCH: (&str, &str) = (
+        "Nothing here",
+        "No notifications match this filter right now.",
+    );
+    pub const SHOW_ALL: &str = "Show all";
+    pub const BROKEN: (&str, &str) = (
+        "Can't load notifications",
+        "The request failed. Try again — if it keeps happening, the log has the details.",
+    );
+
+    /// O que ainda pede alguma coisa, e não quantas há.
+    pub fn unread(count: i64) -> String {
+        format!("{} unread", number(count))
+    }
+
+    pub fn bell(unread: i64) -> String {
+        match unread {
+            0 => TITLE.to_owned(),
+            count => format!("{TITLE}, {}", self::unread(count)),
+        }
+    }
+
+    pub fn audience(audience: Option<Audience>) -> &'static str {
+        match audience {
+            None => "All",
+            Some(Audience::User) => "You",
+            Some(Audience::Instance) => "This instance",
+        }
+    }
+
+    pub fn age(age: Age) -> &'static str {
+        match age {
+            Age::Today => "TODAY",
+            Age::Week => "THIS WEEK",
+            Age::Earlier => "EARLIER",
+        }
+    }
+
+    /// O título e o corpo de um aviso. O servidor guarda o que aconteceu, e a frase é
+    /// daqui.
+    pub fn text(notification: &Notification) -> (String, String) {
+        let word = |key| {
+            notification
+                .params
+                .get(key)
+                .and_then(|value| value.as_str())
+        };
+        let word = |key| word(key).unwrap_or_default();
+        let count = |key| {
+            notification
+                .params
+                .get(key)
+                .and_then(|value| value.as_i64())
+        };
+        let count = |key| count(key).unwrap_or_default();
+        match &*notification.kind {
+            "update-available" => (
+                format!("Watchpile {} is available", word("version")),
+                "You are running an older version. Updating is up to you.".to_owned(),
+            ),
+            "provider-missing-key" => (
+                format!("{} needs an API key", word("provider")),
+                "Searching the media types it serves will not work until you add one.".to_owned(),
+            ),
+            "provider-embedded-key" => (
+                format!("{} is using the bundled key", word("provider")),
+                "Every Watchpile install shares it, so they share its rate limit too. Add your own key to be safe.".to_owned(),
+            ),
+            "art-cache-full" => (
+                "Artwork cache is full".to_owned(),
+                format!(
+                    "Watchpile started dropping the least-used artwork to stay under {} MB. Raise WATCHPILE_ART_CACHE_MB to keep more.",
+                    number((count("limitBytes") + (1 << 19)) >> 20)
+                ),
+            ),
+            "import-finished" => {
+                let mut body = format!("{} added to your library.", number(count("added")));
+                match count("problemCount") {
+                    0 => {}
+                    1 => body += " 1 row couldn't be read.",
+                    failed => body += &format!(" {} rows couldn't be read.", number(failed)),
+                }
+                let source = source(word("source"));
+                (format!("Import from {source} finished"), body)
+            }
+            "import-failed" => (
+                format!("Import from {} didn't run", source(word("source"))),
+                why(word("reason")).to_owned(),
+            ),
+            // De um banco que uma versão mais nova já abriu.
+            other => (other.to_owned(), String::new()),
+        }
+    }
+
+    fn source(slug: &str) -> &str {
+        match slug {
+            "anilist" => "AniList",
+            "mal" => "MyAnimeList",
+            "csv" => "Watchpile",
+            other => other,
+        }
+    }
+
+    fn why(reason: &str) -> &'static str {
+        match reason {
+            "user-not-found" => "No profile by that name. Check the spelling and try again.",
+            "private-profile" => "That profile is private, so Watchpile cannot read it.",
+            "source-refused" => "The service turned the request down. Check what you entered.",
+            "source-down" => "The service didn't answer. Nothing to fix here — try again later.",
+            "invalid-file" => "That file isn't a Watchpile CSV. Check the columns and try again.",
+            "interrupted" => "The server restarted while it was running. Start it again.",
+            "unexpected" => "Something went wrong on our side. Start it again.",
+            _ => "It stopped before finishing. Start it again.",
+        }
+    }
+}

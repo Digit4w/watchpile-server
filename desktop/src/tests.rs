@@ -28,12 +28,18 @@ impl Drop for TempDir {
 
 fn start(dir: &Path) -> Backend {
     let database = dir.join("watchpile.db");
-    Backend::start_with(|name| match name {
+    let backend = Backend::start_with(|name| match name {
         "WATCHPILE_DB_PATH" => database.to_str().map(str::to_owned),
         "LOG_LEVEL" => Some("silent".to_owned()),
         _ => None,
     })
-    .unwrap()
+    .unwrap();
+    // Ler o sino pergunta por versão nova na internet.
+    rusqlite::Connection::open(database)
+        .unwrap()
+        .execute("UPDATE settings SET update_check_enabled = 0", [])
+        .unwrap();
+    backend
 }
 
 /// A biblioteca, que é onde a maioria dos testes trabalha. Com sessão, o app abre na
@@ -2222,5 +2228,132 @@ fn says_why_there_was_nowhere_to_search(cx: &mut TestAppContext) {
     update(window, cx, |window, _| {
         assert!(window.try_find("search-again").is_some());
     });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn keeps_what_happened_in_the_bell(cx: &mut TestAppContext) {
+    let dir = TempDir::new("bell");
+    let (backend, client) = signed_in(&dir, cx);
+    // Sem tipo a servir, provedor sem chave não é assunto.
+    let database = rusqlite::Connection::open(dir.0.join("watchpile.db")).unwrap();
+    database
+        .execute_batch("DELETE FROM media_type_providers")
+        .unwrap();
+    let notify = |audience: &str, severity: &str, kind: &str, params: &str, days: i64| {
+        let owner = (audience == "user").then_some(1);
+        database
+            .execute(
+                "INSERT INTO notifications (audience, user_id, severity, kind, params, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, unixepoch() - ?6 * 86400)",
+                rusqlite::params![audience, owner, severity, kind, params, days],
+            )
+            .unwrap();
+        database.last_insert_rowid() as usize
+    };
+    for _ in 0..60 {
+        notify(
+            "user",
+            "info",
+            "import-finished",
+            r#"{"source":"csv","added":1}"#,
+            30,
+        );
+    }
+    database
+        .execute("UPDATE notifications SET read_at = unixepoch()", [])
+        .unwrap();
+    let full = notify(
+        "instance",
+        "info",
+        "art-cache-full",
+        r#"{"limitBytes":1048576}"#,
+        3,
+    );
+    let failed = r#"{"source":"mal","reason":"source-down"}"#;
+    let failed = notify("user", "warning", "import-failed", failed, 0);
+    let finished = r#"{"source":"anilist","added":1234,"problemCount":2}"#;
+    let finished = notify("user", "info", "import-finished", finished, 0);
+
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let label =
+        |window: &Window, id: (&'static str, usize)| window.find(id).label().unwrap().to_owned();
+    let bell = |window: &Window| window.find("bell").label().unwrap().to_owned();
+    let row = |id: usize| ("notification", id);
+
+    update(window, cx, |window, cx| {
+        assert_eq!(bell(window), "Notifications, 3 unread");
+        window.click("bell", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(
+            label(window, row(finished)),
+            "Unread. Import from AniList finished. 1,234 added to your library. \
+             2 rows couldn't be read. now"
+        );
+        let failed = label(window, row(failed));
+        assert!(failed.contains("MyAnimeList didn't run. The service didn't answer."));
+        assert!(label(window, row(full)).contains("under 1 MB."));
+        window.click(("dismiss", finished), cx);
+    });
+    // Sai do painel, e o que está aberto continua por ler até fechar.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(row(finished)).is_none());
+        assert!(label(window, row(failed)).starts_with("Unread."));
+        assert_eq!(bell(window), "Notifications, 2 unread");
+        window.press("escape", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(bell(window), "Notifications");
+        window.click("bell", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(label(window, row(failed)).starts_with("Import from"));
+        window.click("see-all", cx);
+    });
+
+    // A tela tem também o que foi dispensado, que não se dispensa de novo.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("see-all").is_none());
+        assert!(window.try_find("count").is_none());
+        assert!(window.try_find(row(finished)).is_some());
+        assert!(window.try_find(("dismiss", finished)).is_none());
+        assert!(window.try_find(row(1)).is_none());
+        window.click(("dismiss", failed), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(row(failed)).is_some());
+        assert!(window.try_find(("dismiss", failed)).is_none());
+        let down = ScrollDelta::Pixels(point(px(0.), px(-9000.)));
+        window.scroll(row(failed), down, cx);
+    });
+    update(window, cx, |window, cx| {
+        window.click("load-more", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(row(1)).is_some());
+        assert!(window.try_find("load-more").is_none());
+        window.click("This instance", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(row(full)).is_some());
+        assert!(window.try_find(row(failed)).is_none());
+        window.click(("dismiss", full), cx);
+        window.click("bell", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find(row(60)).is_some());
+    });
+
+    // Um aviso novo aparece sozinho.
+    notify("instance", "warning", "art-cache-full", "{}", 0);
+    update(window, cx, |window, cx| window.press("escape", cx));
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    update(window, cx, |window, _| {
+        assert_eq!(bell(window), "Notifications, 1 unread");
+    });
+    assert_eq!(client.unread().unwrap().count, 1);
     backend.close().unwrap();
 }

@@ -13,6 +13,7 @@ mod copy;
 mod home;
 mod library;
 mod login;
+mod notifications;
 mod page_rows;
 mod piles;
 mod prefs;

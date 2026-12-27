@@ -7,6 +7,7 @@ pub use crate::{
         entries::{Entry, History, Link, Sort, Status},
         home_widgets::{Filter, Kind, Widget},
         media_types::MediaType,
+        notifications::{Audience, Notification, Page as Notifications, Unread},
         piles::{Pile, PileWithDetails, Preview, Sort as PileSort},
         preferences::{SearchSources, Visibility},
         providers::{
