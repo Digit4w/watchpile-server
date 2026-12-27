@@ -9,8 +9,8 @@ use std::time::Duration;
 use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Credentials, Details, Entry, History, Link, MediaType, Pile, Reason, Relation, Sort, Status,
-    Unit, Units, User, Visibility, encode, setup,
+    Credentials, Details, Entry, History, Link, MediaType, Pile, ProviderName, Reason, Refusal,
+    Relation, Results, Sort, Status, Unit, Units, User, Visibility, encode, setup,
 };
 
 #[derive(Debug)]
@@ -19,6 +19,8 @@ pub enum Failure {
     Refused(u16),
     /// Ele respondeu, e quem não respondeu foi o provedor.
     Unavailable(Reason),
+    /// A busca não teve onde procurar.
+    Unsearchable(Refusal),
     /// Não houve resposta, ou ela não era o que se esperava.
     Broken(anyhow::Error),
 }
@@ -119,13 +121,20 @@ impl Client {
         path: &str,
         query: [(&str, &str); N],
     ) -> Result<Response<ureq::Body>> {
+        accepted(self.ask(path, query)?)
+    }
+
+    /// A resposta como ela veio, para quem lê a recusa também.
+    fn ask<const N: usize>(
+        &self,
+        path: &str,
+        query: [(&str, &str); N],
+    ) -> Result<Response<ureq::Body>> {
         let request = self.agent.get(format!("{}{path}", self.origin));
-        accepted(
-            request
-                .query_pairs(query.into_iter().filter(|(_, value)| !value.is_empty()))
-                .header(header::COOKIE, self.session.cookie())
-                .call()?,
-        )
+        Ok(request
+            .query_pairs(query.into_iter().filter(|(_, value)| !value.is_empty()))
+            .header(header::COOKIE, self.session.cookie())
+            .call()?)
     }
 
     fn post(&self, path: &str, body: impl Serialize) -> Result<Response<ureq::Body>> {
@@ -250,6 +259,37 @@ impl Client {
 
     pub fn links(&self, id: i64) -> Result<Vec<Link>> {
         self.get(&format!("/api/entries/{id}/links"))
+    }
+
+    pub fn link(&self, id: i64, provider: &str, external_id: &str) -> Result<()> {
+        let link = json!({ "provider": provider, "externalId": external_id });
+        self.post(&format!("/api/entries/{id}/links"), link)?;
+        Ok(())
+    }
+
+    /// Só o vínculo sai: o que a pessoa registrou fica.
+    pub fn unlink(&self, id: i64, provider: &str) -> Result<()> {
+        self.delete(&format!("/api/entries/{id}/links/{}", encode(provider)))
+    }
+
+    /// De qual dos vínculos a obra fala.
+    pub fn set_source(&self, id: i64, provider: &str) -> Result<Vec<Link>> {
+        let path = format!("/api/entries/{id}/links/{}/primary", encode(provider));
+        let request = self.agent.put(format!("{}{path}", self.origin));
+        read(self.send(request, ())?)
+    }
+
+    pub fn providers(&self) -> Result<Vec<ProviderName>> {
+        self.get("/api/providers")
+    }
+
+    pub fn search(&self, media_type: &str, term: &str, provider: &str) -> Result<Results> {
+        let query = [("type", media_type), ("q", term), ("provider", provider)];
+        let mut response = self.ask("/api/search", query)?;
+        if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+            return Err(Failure::Unsearchable(response.body_mut().read_json()?));
+        }
+        read(response)
     }
 
     pub fn piles(&self) -> Result<Vec<Pile>> {

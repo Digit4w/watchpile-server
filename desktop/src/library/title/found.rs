@@ -237,7 +237,7 @@ impl Found {
         let (title, body) = match failure {
             Failure::Refused(404) => copy::found::NOT_THERE,
             Failure::Unavailable(reason) => copy::found::unavailable(*reason),
-            Failure::Refused(_) | Failure::Broken(_) => copy::found::BROKEN,
+            _ => copy::found::BROKEN,
         };
         let retry = (!missing).then(|| {
             Button::new("retry")
