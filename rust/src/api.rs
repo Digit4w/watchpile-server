@@ -30,6 +30,7 @@ pub use crate::{
         setup,
         storage::{Cleared, Storage},
         titles::{Details, Units},
+        updates::Updates,
     },
     session::User,
 };

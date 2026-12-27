@@ -913,6 +913,7 @@ pub mod settings {
             Section::Providers => "Providers",
             Section::Storage => "Storage",
             Section::Logs => "Logs",
+            Section::Updates => "Updates",
             Section::About => "About",
         }
     }
@@ -1366,6 +1367,33 @@ pub mod settings {
 
         pub fn locked_by(variable: &str) -> String {
             format!("Set by {variable}. Editing here would do nothing, so the field is locked.")
+        }
+    }
+
+    pub mod updates {
+        pub const BODY: &str = "Whether this app looks for a newer version, and how to get it.";
+        pub const INSTALLED: &str = "INSTALLED";
+        pub const CHECK_NOW: &str = "Check now";
+        pub const CHECKING: &str = "Checking…";
+        pub const NOT_CHECKED: &str = "Couldn't check for updates. Try again.";
+        pub const BY_HAND: &str =
+            "This app doesn't update itself yet. Download the new version from its release page.";
+        pub const RELEASE: &str = "Open release page";
+        pub const DAILY: &str = "Check for updates";
+        pub const DAILY_BODY: &str = "Once a day this app asks GitHub for the latest release. Your library and your version are never sent.";
+        pub const NOT_SAVED: &str = "That didn't save. Try again.";
+
+        pub const OFF: &str = "Update checks are off.";
+        pub const NEVER: &str = "This app hasn't looked for a newer version yet.";
+        pub const UNANSWERED: &str = "The last check didn't find out what the newest version is.";
+        pub const NEWEST: &str = "This is the newest version published.";
+
+        pub fn available(version: &str) -> String {
+            format!("Watchpile {version} is available.")
+        }
+
+        pub fn checked(when: &str) -> String {
+            format!("Last checked {when}.")
         }
     }
 

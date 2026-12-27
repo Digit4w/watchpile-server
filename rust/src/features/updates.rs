@@ -41,15 +41,15 @@ pub fn router() -> Router<App> {
         .route("/install", post(install))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Updates {
-    current: &'static str,
-    enabled: bool,
-    latest: Option<String>,
-    latest_url: Option<String>,
-    checked_at: Option<String>,
-    update_available: bool,
+    pub current: String,
+    pub enabled: bool,
+    pub latest: Option<String>,
+    pub latest_url: Option<String>,
+    pub checked_at: Option<String>,
+    pub update_available: bool,
     can_install: bool,
     install_hint: Option<String>,
     download: Value,
@@ -67,7 +67,7 @@ impl Updates {
             |row| {
                 let latest: Option<String> = row.get(1)?;
                 Ok(Self {
-                    current: VERSION,
+                    current: VERSION.into(),
                     enabled: row.get(0)?,
                     update_available: latest.as_deref().is_some_and(|v| is_newer(v, VERSION)),
                     latest,

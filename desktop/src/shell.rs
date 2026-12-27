@@ -164,7 +164,7 @@ impl Shell {
                         this.library.update(cx, |library, cx| library.renew(cx));
                         this.bell.update(cx, |bell, cx| bell.count(cx));
                     }
-                    settings::Event::Configured => {
+                    settings::Event::Configured | settings::Event::Checked => {
                         this.bell.update(cx, |bell, cx| bell.count(cx));
                     }
                     settings::Event::Imported => {
