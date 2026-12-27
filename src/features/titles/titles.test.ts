@@ -328,7 +328,9 @@ describe('GET /api/entries/{id}/details', () => {
     })
 
     expect(second.status).toBe(200)
-    expect(call).not.toHaveBeenCalled()
+    // A capa é baixada em segundo plano, de outro endereço, e pode cair aqui.
+    const asked = call.mock.calls.map(([url]) => new URL(String(url)).hostname)
+    expect(asked).not.toContain('api.themoviedb.org')
   })
 })
 
