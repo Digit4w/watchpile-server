@@ -32,10 +32,26 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | `/search` | tipo e fonte dentro do campo, fonte guardada na conta, resultados com o que já é da pessoa, os motivos de não haver resposta, adicionar à mão, e o atalho do admin para onde se resolve | |
 | O sino e `/notifications` | o número do que não foi visto, o painel com os recentes, dispensar, o histórico por público e por idade, e o atalho de cada aviso para a seção onde ele se resolve | |
 | `/settings/*` | a coluna das seções, conta com apagar a biblioteca, preferências, importar, exportar, tipos de mídia, provedores, rede, armazenamento, logs, versão nova e sobre | baixar e instalar a versão nova |
-| Janela | servidor embutido, sessão guardada, menu do macOS, e o client web para outros aparelhos, na porta 3210 se ela estiver livre | empacotar |
+| Janela | servidor embutido, sessão guardada, menu do macOS, e o client web para outros aparelhos, na porta 3210 se ela estiver livre, e o pacote para Windows, macOS e Linux | sair na release |
 
 A sidebar só mostra o destino que já existe aqui, e embaixo as pilhas fixadas. Ela recolhe
 pela alça da borda, e a escolha fica guardada neste computador.
+
+## O pacote
+
+```bash
+cargo install cargo-packager --version 0.11.8 --locked   # uma vez
+node desktop/package.mjs                                 # sai em desktop/target/package
+```
+
+Ele builda o client web do repositório ao lado, compila em release e faz o pacote do
+sistema em que roda: `.dmg` (Apple Silicon), instalador do Windows ou AppImage. **Os
+nomes dos arquivos são os do app em Electron**, porque é por eles que a tela de
+atualização de quem já o tem instalado acha o arquivo novo.
+
+No Windows o instalador tira o app em Electron antes de entrar (`installer.nsi`), sem
+tocar na biblioteca. O workflow `desktop.yml` faz isso de verdade a cada PR, e nos
+três sistemas abre o app empacotado e pede uma página a ele (`smoke.mjs`).
 
 ## Como ele é organizado
 
