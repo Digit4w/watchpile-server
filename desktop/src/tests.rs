@@ -909,6 +909,91 @@ fn says_when_a_pile_is_empty_or_gone(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn reorders_the_titles_of_a_pile(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let dir = TempDir::new("pile-order");
+    let (backend, client) = signed_in(&dir, cx);
+    let pile = client.create_pile("Fila").unwrap().id;
+    let titles: Vec<_> = (0..40)
+        .map(|index| add(&client, "anime", &format!("Title {index:02}"), Some(12)))
+        .collect();
+    for id in &titles {
+        client.set_in_pile(*id as i64, pile, true).unwrap();
+    }
+    let order = || {
+        let entries = client.pile_entries(pile).unwrap();
+        let ids = entries.into_iter().map(|entry| entry.id as usize);
+        ids.collect::<Vec<_>>()
+    };
+    let mut expected = titles.clone();
+    let mut put = |id: usize, at: usize| {
+        expected.retain(|held| *held != id);
+        expected.insert(at, id);
+        expected.clone()
+    };
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-piles", cx));
+    update(window, cx, |window, cx| {
+        window.click(("open-pile", pile as usize), cx);
+    });
+    let drag = |cx: &mut TestAppContext, from: usize, onto: usize| {
+        update(window, cx, |window, cx| {
+            let at = |name: &'static str, entry| window.find((name, entry)).bounds();
+            let by = at("entry", onto).origin - at("entry", from).origin;
+            let grip = at("grip", from).center();
+            window.drag(grip, grip + by, cx);
+        });
+    };
+    let view = |cx: &mut TestAppContext, option: &'static str| {
+        update(window, cx, |window, cx| window.click("pile-menu", cx));
+        update(window, cx, |window, cx| window.click(option, cx));
+    };
+
+    // Numa carta, só depois de pedir no menu dela.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("grip", titles[0])).is_none());
+        window.click(("actions", titles[0]), cx);
+    });
+    update(window, cx, |window, cx| window.click("reorder", cx));
+    drag(cx, titles[0], titles[2]);
+    assert_eq!(order(), put(titles[0], 2));
+    update(window, cx, |window, cx| window.click("reordered", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find(("grip", titles[0])).is_none());
+    });
+
+    // Numa linha, pela alça.
+    view(cx, "Compact list");
+    drag(cx, titles[0], titles[1]);
+    assert_eq!(order(), put(titles[0], 0));
+
+    // Com a página rolada, a lista começa acima da janela.
+    update(window, cx, |window, cx| {
+        let down = ScrollDelta::Pixels(point(px(0.), px(-700.)));
+        window.scroll("pile-title", down, cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find(("entry", titles[0])).is_none());
+    });
+    drag(cx, titles[22], titles[25]);
+    assert_eq!(order(), put(titles[22], 25));
+
+    // As setas fazem o mesmo, com o foco na alça.
+    update(window, cx, |window, cx| {
+        window.click(("grip", titles[22]), cx);
+        window.press("up", cx);
+        window.press("up", cx);
+    });
+    assert_eq!(order(), put(titles[22], 23));
+
+    // Numa ordem que não é a da pessoa, não há o que mudar de lugar.
+    view(cx, "Title");
+    update(window, cx, |window, _| {
+        assert!(window.try_find(("grip", titles[22])).is_none());
+    });
+}
+
+#[gpui_kit::test]
 fn fills_a_pile_from_its_own_page_and_pins_it(cx: &mut TestAppContext) {
     let dir = TempDir::new("pile-fill");
     let (backend, client) = signed_in(&dir, cx);

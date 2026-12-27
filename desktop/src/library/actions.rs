@@ -380,9 +380,13 @@ pub fn menu(
                 .when(refresh == ready, |this| this.on_click(on(Pick::Refresh))),
         )
         .when(offers.reorders, |this| {
+            let label = if offers.leaves {
+                copy::REORDER_PILE
+            } else {
+                copy::REORDER
+            };
             this.child(
-                menu_item("reorder", "reorder.svg", copy::REORDER, ready, cx)
-                    .on_click(on(Pick::Reorder)),
+                menu_item("reorder", "reorder.svg", label, ready, cx).on_click(on(Pick::Reorder)),
             )
         })
         .when(offers.leaves, |this| {

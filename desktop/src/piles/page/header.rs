@@ -298,6 +298,7 @@ impl PilePage {
                             ),
                         ),
                     )
+                    .children(self.reordered(cx))
                     .child(self.menu(cx)),
             )
             .children(self.media_type.as_ref().map(|slug| {

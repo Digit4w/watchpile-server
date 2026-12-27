@@ -167,6 +167,7 @@ pub mod entry {
     pub const REFRESHING: &str = "Refreshing…";
     pub const REFRESH_UNAVAILABLE: &str = "No provider linked to refresh from";
     pub const REORDER: &str = "Reorder in this widget";
+    pub const REORDER_PILE: &str = "Reorder in this pile";
     pub const LEAVE: &str = "Remove from pile";
     pub const REMOVE: &str = "Remove from library";
     pub const REMOVING: Question = Question {

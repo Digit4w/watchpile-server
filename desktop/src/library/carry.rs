@@ -4,6 +4,7 @@ use crate::theme::{CHROME, chrome_ease};
 use gpui_kit::base::AutoScroll;
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::*;
+use std::ops::Range;
 use std::time::{Duration, Instant};
 use watchpile_server::api::Entry;
 
@@ -29,6 +30,10 @@ pub struct Slots {
     step: Size<Pixels>,
     item: Size<Pixels>,
     scroll: ScrollHandle,
+    /// Quando quem rola é a página inteira, onde a lista começa nela.
+    page: Option<Point<Pixels>>,
+    /// O que cobre as duas pontas do que rola.
+    covered: Range<Pixels>,
 }
 
 impl Slots {
@@ -38,12 +43,27 @@ impl Slots {
             step: size(item.width + px(gap), item.height + px(gap)),
             item,
             scroll,
+            page: None,
+            // O vão da última fileira passa do fim da lista.
+            covered: px(0.)..px(gap),
+        }
+    }
+
+    /// A lista é um pedaço de uma página, que tem o topo coberto.
+    pub fn in_page(self, start: Point<Pixels>, covered: Pixels) -> Self {
+        Self {
+            page: Some(start),
+            covered: covered..px(0.),
+            ..self
         }
     }
 
     /// Uma fileira só, que anda para o lado.
     pub fn strip(item: Size<Pixels>, gap: f32, scroll: ScrollHandle) -> Self {
-        Self::new(usize::MAX, item, gap, scroll)
+        Self {
+            covered: px(0.)..px(0.),
+            ..Self::new(usize::MAX, item, gap, scroll)
+        }
     }
 
     fn is_strip(&self) -> bool {
@@ -74,8 +94,9 @@ impl Slots {
             self.at(last.min(self.columns - 1)).x,
             self.at(last / self.columns * self.columns.min(last + 1)).y,
         );
-        let from = -self.scroll.offset();
-        let seen = self.seen().size;
+        let seen = self.seen();
+        let from = seen.origin - self.origin();
+        let seen = seen.size;
         let within = |at: Pixels, from: Pixels, seen: Pixels, item: Pixels, end: Pixels| {
             at.min(from + seen - item).min(end).max(from).max(px(0.))
         };
@@ -85,17 +106,38 @@ impl Slots {
         )
     }
 
-    /// O que aparece da lista. O vão da última fileira passa do fim dela.
+    /// O que aparece do que rola.
     fn seen(&self) -> Bounds<Pixels> {
         let mut seen = self.scroll.bounds();
-        if !self.is_strip() {
-            seen.size.height -= self.step.height - self.item.height;
-        }
+        seen.origin.y += self.covered.start;
+        seen.size.height -= self.covered.start + self.covered.end;
         seen
     }
 
+    fn start(&self) -> Point<Pixels> {
+        self.page.unwrap_or_default()
+    }
+
+    /// O canto da lista, na janela.
     fn origin(&self) -> Point<Pixels> {
-        self.scroll.bounds().origin + self.scroll.offset()
+        self.scroll.bounds().origin + self.scroll.offset() + self.start()
+    }
+
+    /// Anda com a lista enquanto o ponteiro está na borda.
+    fn pull(&self, by: Pixels) {
+        let now = self.scroll.offset();
+        if self.is_strip() {
+            return self.scroll_to(now - point(by / 3., px(0.)));
+        }
+        if let Some(start) = self.page {
+            // Com o começo da lista à vista, não há o que buscar mais acima.
+            if by > px(0.) || start.y + now.y < self.covered.start {
+                self.scroll_to(now - point(px(0.), by));
+            }
+            return;
+        }
+        // O passo é o de uma página, e uma lista de widget é bem menor.
+        self.scroll_to(now - point(px(0.), by / 3.));
     }
 
     fn scroll_to(&self, at: Point<Pixels>) {
@@ -106,13 +148,14 @@ impl Slots {
 
     /// Rola só o que falta para a obra aparecer inteira.
     fn reveal(&self, index: usize) {
-        let (at, seen, now) = (self.at(index), self.seen().size, self.scroll.offset());
+        let (at, seen) = (self.at(index) + self.start(), self.seen().size);
+        let (now, top) = (self.scroll.offset(), self.covered.start);
         let nudge = |now: Pixels, at: Pixels, item: Pixels, seen: Pixels| {
             now.min(seen - at - item).max(-at)
         };
         self.scroll_to(point(
             nudge(now.x, at.x, self.item.width, seen.width),
-            nudge(now.y, at.y, self.item.height, seen.height),
+            nudge(now.y - top, at.y, self.item.height, seen.height) + top,
         ));
     }
 }
@@ -248,14 +291,7 @@ impl Shelf {
         cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
         self.order.pull.set(pull, cx, |by, this: &mut Self, cx| {
             if let Some(slots) = &this.order.slots {
-                // O passo é o de uma página, e uma lista de widget é bem menor.
-                let by = by / 3.;
-                let by = if slots.is_strip() {
-                    point(by, px(0.))
-                } else {
-                    point(px(0.), by)
-                };
-                slots.scroll_to(slots.scroll.offset() - by);
+                slots.pull(by);
             }
             this.follow(cx);
         });
@@ -331,10 +367,16 @@ impl Shelf {
         true
     }
 
-    /// A obra na mão, e onde ela está em relação ao canto da lista.
+    /// A obra na mão, e onde ela está em relação a quem a desenha: a página rola com ela
+    /// dentro, e uma lista a põe por cima do que rola.
     pub fn in_hand(&self) -> Option<(&Entry, Point<Pixels>)> {
         let (carry, slots) = (self.order.carry.as_ref()?, self.order.slots.as_ref()?);
-        Some((self.entry(carry.id)?, carry.held + slots.scroll.offset()))
+        let rolled = if slots.page.is_some() {
+            Point::default()
+        } else {
+            slots.scroll.offset()
+        };
+        Some((self.entry(carry.id)?, carry.held + rolled))
     }
 }
 

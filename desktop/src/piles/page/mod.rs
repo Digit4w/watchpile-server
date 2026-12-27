@@ -1,6 +1,7 @@
 //! A tela de uma pilha: o que ela é, e as obras que estão nela.
 mod add;
 mod header;
+mod order;
 
 use super::form;
 use super::tile::cover_of;
@@ -114,6 +115,9 @@ pub struct PilePage {
     controls_top: Rc<Cell<Pixels>>,
     rows_top: Rc<Cell<Pixels>>,
     loading: Task<()>,
+    /// As mudanças de ordem que o servidor ainda não respondeu.
+    placing: usize,
+    placed: Task<()>,
     _subscriptions: [Subscription; 4],
 }
 
@@ -169,8 +173,11 @@ impl PilePage {
             controls_top: Rc::default(),
             rows_top: Rc::default(),
             loading: Task::ready(()),
+            placing: 0,
+            placed: Task::ready(()),
             _subscriptions: subscriptions,
         };
+        this.set_grab(cx);
         this.load(cx);
         this
     }
@@ -200,12 +207,16 @@ impl PilePage {
                 cx.emit(Event::Edited);
             }
             shelf::Event::Piled | shelf::Event::Stale => self.load(cx),
-            shelf::Event::Placed { .. } => {}
+            shelf::Event::Placed { id, after } => self.place(*id, *after, cx),
         }
     }
 
     /// Relê a pilha e as obras, com as de antes na tela até a resposta chegar.
     fn load(&mut self, cx: &mut Context<Self>) {
+        // Com uma mudança de ordem no ar, é ela que relê quando chega.
+        if self.placing > 0 {
+            return;
+        }
         let (client, id) = (self.client.clone(), self.pile.pile.id);
         let unknown = self.shelf.read(cx).vocabulary.is_empty();
         self.failed = false;
@@ -298,6 +309,7 @@ impl PilePage {
 
     fn set_sort(&mut self, sort: EntrySort, cx: &mut Context<Self>) {
         self.sort = sort;
+        self.set_grab(cx);
         self.order = sort.order(self.entries.as_deref().unwrap_or_default());
         self.restart(cx);
     }
@@ -309,6 +321,7 @@ impl PilePage {
 
     fn set_view(&mut self, view: ViewMode, cx: &mut Context<Self>) {
         self.view = view;
+        self.set_grab(cx);
         Prefs::change(&self.client.data_dir, |prefs| prefs.pile_view = view);
         self.restart(cx);
     }
@@ -392,6 +405,7 @@ impl PilePage {
     /// A tela saiu da frente.
     pub fn rest(&mut self, cx: &mut Context<Self>) {
         self.panel = None;
+        self.set_grab(cx);
         self.covers.update(cx, |covers, cx| covers.release(cx));
         self.shelf.update(cx, |shelf, cx| shelf.release(cx));
     }
@@ -415,14 +429,17 @@ impl PilePage {
         let grid = (!self.view.is_list())
             .then(|| Grid::new(Self::width(window), self.view == ViewMode::CompactGrid));
         let columns = grid.map_or(1, |grid| grid.columns);
-        let height = grid.map_or(
-            px(if self.view == ViewMode::List {
-                56.
-            } else {
-                36.
-            }),
-            |grid| grid.card.height + px(grid.gap),
-        );
+        let line = px(if self.view == ViewMode::List {
+            56.
+        } else {
+            36.
+        });
+        let (item, card, gap) = match grid {
+            Some(grid) => (size(px(grid.slot), grid.card.height), grid.card, grid.gap),
+            None => (size(px(Self::width(window)), line), Size::default(), 0.),
+        };
+        let height = item.height + px(gap);
+        self.lay_out(columns, item, gap, cx);
         let count = self.shelf.read(cx).len().div_ceil(columns);
         let screen = on_screen(&self.scroll, window);
         let mut shown = visible(self.rows_top.get(), screen, height, count);
@@ -435,10 +452,11 @@ impl PilePage {
             None => {
                 let cover = (view == ViewMode::List).then_some(ROW_COVER);
                 shelf.lines(shown, cover, window, cx, |entry, cx| {
-                    div().child(entry.row(view, width, cx))
+                    div().child(entry.slot(item, cx, |entry, cx| entry.row(view, width, cx)))
                 })
             }
         });
+        let carried = self.carried(item, card, width, cx);
         div()
             .relative()
             .flex_none()
@@ -448,6 +466,7 @@ impl PilePage {
                 let top = height * (first + index) as f32;
                 row.absolute().left_0().right_0().top(top)
             }))
+            .children(carried)
     }
 
     /// Sem o que listar. "Pilha vazia" vence "nada casa": sem obra nenhuma, todo recorte
@@ -484,7 +503,12 @@ impl PilePage {
                 let width = window.viewport_size().width;
                 content
                     .when(self.view.is_list(), |this| {
-                        this.child(div().pb_1().child(column_labels(self.view, width, cx)))
+                        this.child(div().pb_1().child(column_labels(
+                            self.view,
+                            self.has_handles(cx),
+                            width,
+                            cx,
+                        )))
                     })
                     .child(self.rows(window, cx))
             }
@@ -576,6 +600,12 @@ impl Render for PilePage {
                     .right_0()
                     .block_mouse_except_scroll()
             }))
+            .on_drag_move(cx.listener(Self::carry_to))
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.put_down(cx)))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.put_down(cx)),
+            )
             .vertical_scrollbar(&self.scroll)
     }
 }

@@ -393,6 +393,13 @@ impl Client {
         }
     }
 
+    /// Põe uma obra logo depois de outra numa pilha, ou no começo dela.
+    pub fn place_in_pile(&self, pile: i64, id: i64, after: Option<i64>) -> Result<()> {
+        let path = format!("/api/piles/{pile}/entries/{id}");
+        self.patch(&path, json!({ "after": after }))?;
+        Ok(())
+    }
+
     /// Relê a obra no provedor: o total, a capa e o que a tela dela mostra.
     pub fn refresh(&self, id: i64) -> Result<Entry> {
         self.post(&format!("/api/entries/{id}/refresh"), ())?;
