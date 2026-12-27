@@ -545,6 +545,84 @@ fn puts_a_title_in_piles_from_the_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn creates_finds_and_deletes_piles(cx: &mut TestAppContext) {
+    let dir = TempDir::new("pile-list");
+    let (backend, client) = signed_in(&dir, cx);
+    let entry = add(&client, "anime", "Frieren", Some(28));
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-piles", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "0 piles");
+        window.click("first-pile", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("pile-name").focused(), Some(true));
+        window.input("Conforto", cx);
+    });
+    update(window, cx, |window, cx| window.press("enter", cx));
+    let first = client.piles().unwrap()[0].id as usize;
+    client
+        .set_in_pile(entry as i64, first as i64, true)
+        .unwrap();
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 pile");
+        assert!(window.try_find("pile-name").is_none());
+        window.click("new-pile", cx);
+    });
+    // O nome da outra não ficou no campo.
+    update(window, cx, |window, cx| window.input("Longas", cx));
+    update(window, cx, |window, cx| window.click("create-pile", cx));
+    let piles = client.piles().unwrap();
+    let second = piles.iter().find(|pile| pile.name == "Longas");
+    let second = second.unwrap().id as usize;
+
+    // A ordem e o modo se escolhem no mesmo menu, e o modo não mexe no da biblioteca.
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 piles");
+        window.click("piles-menu", cx);
+    });
+    update(window, cx, |window, cx| window.click("Most titles", cx));
+    update(window, cx, |window, cx| {
+        let left = |id: usize| window.find(("pile", id)).bounds().left();
+        assert!(left(first) < left(second));
+        window.click("piles-menu", cx);
+    });
+    update(window, cx, |window, cx| window.click("Compact list", cx));
+    update(window, cx, |window, cx| {
+        let row = window.find(("pile", first)).bounds();
+        assert_eq!(row.size.height, px(36.));
+        window.click("nav-library", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(("entry", entry)).bounds().size.height, px(200.));
+        window.click("nav-piles", cx);
+    });
+
+    update(window, cx, |window, cx| {
+        window.click("search", cx);
+        window.input("longas", cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(300));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 of 2 piles");
+        assert!(window.try_find(("pile", first)).is_none());
+        window.click(("actions", second), cx);
+    });
+    update(window, cx, |window, cx| window.click("delete-pile", cx));
+    assert_eq!(client.piles().unwrap().len(), 2);
+    update(window, cx, |window, cx| window.click("confirm-remove", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "0 of 1 pile");
+        window.click("clear-search", cx);
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(count(window), "1 pile");
+        assert!(window.find(("pile", first)).visible());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
 fn a_new_title_goes_straight_into_its_piles(cx: &mut TestAppContext) {
     let dir = TempDir::new("form-piles");
     let (backend, client) = signed_in(&dir, cx);

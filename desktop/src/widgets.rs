@@ -1,11 +1,16 @@
 //! As peças que mais de uma tela usa.
 use crate::assets::icon;
-use crate::copy::{entry::CANCEL, library::BACK};
+use crate::copy::entry::CANCEL;
+use crate::copy::library::{BACK, MENU, view};
+use crate::prefs::ViewMode;
 use crate::theme::{ActivePalette as _, DISABLED, RADIUS_LG, RADIUS_MD, RADIUS_SM};
 use gpui_kit::base::ObservedElement;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::time::Duration;
 
 /// Fora dos testes é só o `Stateful<Div>`.
 pub type Pressable = ObservedElement<Stateful<Div>>;
@@ -174,6 +179,141 @@ pub fn menu_section(label: &'static str, cx: &App) -> Div {
 
 pub fn menu_separator(cx: &App) -> Div {
     div().my_1().h(px(1.)).bg(cx.palette().line)
+}
+
+/// Os modos de exibição lado a lado: o desenho de cada um já diz o que ele é.
+pub fn view_modes<H: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
+    modes: &[ViewMode],
+    current: ViewMode,
+    choose: impl Fn(ViewMode) -> H,
+    cx: &App,
+) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .gap_1()
+        .px_1()
+        .children(modes.iter().map(|&value| {
+            let (label, on) = (view(value), value == current);
+            pressable(label, label, true, cx)
+                .role(Role::MenuItemRadio)
+                .aria_toggled(on.into())
+                .size_9()
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(hint(label))
+                .when(on, |this| this.bg(palette.ink))
+                .when(!on, |this| this.hover(|style| style.bg(palette.raised)))
+                .child(icon(value.icon(), 16., chip_tint(on, cx)))
+                .on_click(choose(value))
+        }))
+}
+
+/// O botão do menu de uma lista: por que ordem ela está, e em que modo.
+pub fn sort_and_view(id: &'static str, sort: &'static str, view: ViewMode, cx: &App) -> Button {
+    let palette = cx.palette();
+    Button::new(id)
+        .ghost()
+        .flex_none()
+        .accessibility_label(MENU)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(14.))
+                .text_color(palette.muted)
+                .child(sort)
+                .child(icon(view.icon(), 16., palette.muted)),
+        )
+}
+
+/// A largura do conteúdo a partir da qual o botão principal diz o que faz. Sem o
+/// rótulo, ele cabe na menor janela.
+pub const LABELS_MAIN: f32 = 600.;
+
+/// A faixa de cima de uma lista: o nome da tela, quantos ela tem e a busca. O que se
+/// faz com ela vem depois.
+pub fn top(
+    title: &'static str,
+    count: Option<String>,
+    search: &Entity<InputState>,
+    label: &'static str,
+    cx: &App,
+) -> Div {
+    let palette = cx.palette();
+    div()
+        .h(px(72.))
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(20.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(
+            div()
+                .id("count")
+                .flex_none()
+                .text_size(px(14.))
+                .text_color(palette.faint)
+                .when_some(count, |this, count| {
+                    this.role(Role::Label)
+                        .aria_label(count.clone())
+                        .child(count)
+                })
+                .test_support(),
+        )
+        .child(div().flex_1())
+        .child(
+            // Na janela estreita quem cede espaço é a busca.
+            div().w(px(224.)).min_w(px(120.)).child(
+                Input::new(search)
+                    .id("search")
+                    .aria_label(label)
+                    .cleanable(true)
+                    .prefix(icon("icons/search.svg", 15., palette.faint)),
+            ),
+        )
+}
+
+/// Quanto a digitação espera antes de virar busca.
+pub const TYPING: Duration = Duration::from_millis(250);
+/// O esqueleto só aparece se a resposta demorar, e aí fica o bastante para ser visto.
+const SKELETON_AFTER: Duration = Duration::from_millis(200);
+const SKELETON_FOR: Duration = Duration::from_millis(300);
+
+/// Espera a resposta, com o esqueleto na tela enquanto `first` disser que não há outra
+/// lista para mostrar.
+pub async fn patiently<V: 'static, T: 'static>(
+    view: &WeakEntity<V>,
+    asking: Task<T>,
+    first: fn(&V, &App) -> bool,
+    skeleton: fn(&mut V) -> &mut bool,
+    cx: &mut AsyncApp,
+) -> T {
+    let showing = view.update(cx, |_, cx| {
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(SKELETON_AFTER).await;
+            view.update(cx, |view, cx| {
+                *skeleton(view) = first(view, cx);
+                cx.notify();
+            })
+            .ok();
+            cx.background_executor().timer(SKELETON_FOR).await;
+        })
+    });
+    let answer = asking.await;
+    let shown = view.update(cx, |view, _| *skeleton(view)).unwrap_or(false);
+    if shown && let Ok(showing) = showing {
+        showing.await;
+    }
+    view.update(cx, |view, _| *skeleton(view) = false).ok();
+    answer
 }
 
 /// O cartão das telas de antes do app, com a marca e o que se faz nele.

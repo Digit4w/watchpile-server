@@ -9,8 +9,9 @@ use std::time::Duration;
 use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Credentials, Details, Entry, History, Link, MediaType, Pile, ProviderName, Reason, Refusal,
-    Relation, Results, Sort, Status, Unit, Units, User, Visibility, Widget, encode, setup,
+    Credentials, Details, Entry, History, Link, MediaType, Pile, PileSort, PileWithDetails,
+    ProviderName, Reason, Refusal, Relation, Results, Sort, Status, Unit, Units, User, Visibility,
+    Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -333,6 +334,16 @@ impl Client {
 
     pub fn piles(&self) -> Result<Vec<Pile>> {
         self.get("/api/piles")
+    }
+
+    /// As pilhas com o que a tela delas desenha.
+    pub fn pile_tiles(&self, search: &str, sort: PileSort) -> Result<Vec<PileWithDetails>> {
+        let query = [("q", search), ("sort", &word(sort))];
+        read(self.fetch("/api/piles", query)?)
+    }
+
+    pub fn remove_pile(&self, id: i64) -> Result<()> {
+        self.delete(&format!("/api/piles/{id}"))
     }
 
     pub fn piles_of(&self, entry: i64) -> Result<Vec<Pile>> {

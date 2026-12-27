@@ -5,6 +5,7 @@ use crate::copy::{account, app, nav};
 use crate::home::{self, Home};
 use crate::library::title::{self, Found, Title, found};
 use crate::library::{self, Library};
+use crate::piles::{self, Piles};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::pressable;
 use gpui_kit::component::Icon;
@@ -24,11 +25,12 @@ pub struct Shell {
     place: Place,
     home: Entity<Home>,
     library: Entity<Library>,
+    piles: Entity<Piles>,
     /// As obras abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
-    _places: [Subscription; 2],
+    _places: [Subscription; 3],
 }
 
 /// Aonde a navegação leva.
@@ -36,6 +38,7 @@ pub struct Shell {
 enum Place {
     Home,
     Library,
+    Piles,
 }
 
 enum Page {
@@ -65,6 +68,8 @@ impl Shell {
     pub fn new(client: Client, user: User, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = cx.new(|cx| Library::new(client.clone(), window, cx));
         let home = cx.new(|_| Home::new(client.clone()));
+        let piles = cx.new(|cx| Piles::new(client.clone(), window, cx));
+        let from_piles = cx.subscribe(&piles, |_, _, _: &piles::SignedOut, cx| cx.emit(LoggedOut));
         let from_home = cx.subscribe_in(&home, window, |this, _, event, window, cx| {
             this.library.update(cx, |library, cx| match event {
                 home::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
@@ -96,9 +101,10 @@ impl Shell {
             place: Place::Home,
             home,
             library,
+            piles,
             pages: Vec::new(),
             types: Vec::new(),
-            _places: [from_home, from_library],
+            _places: [from_home, from_library, from_piles],
         }
     }
 
@@ -171,10 +177,16 @@ impl Shell {
         cx.notify();
     }
 
-    /// A Home voltou à vista, e o que se fez fora dela pode ter mudado os recortes.
+    /// Um lugar voltou à vista, e o que se fez fora dele pode ter mudado o que ele
+    /// mostra. A biblioteca é avisada na hora.
     fn settle(&mut self, cx: &mut Context<Self>) {
-        if self.pages.is_empty() && self.place == Place::Home {
-            self.home.update(cx, |home, cx| home.load(cx));
+        if !self.pages.is_empty() {
+            return;
+        }
+        match self.place {
+            Place::Home => self.home.update(cx, |home, cx| home.load(cx)),
+            Place::Piles => self.piles.update(cx, |piles, cx| piles.load(cx)),
+            Place::Library => {}
         }
     }
 
@@ -185,6 +197,7 @@ impl Shell {
                 Place::Library => self
                     .library
                     .update(cx, |library, cx| library.rest(window, cx)),
+                Place::Piles => self.piles.update(cx, |piles, cx| piles.rest(window, cx)),
             }
             self.place = to;
         }
@@ -276,6 +289,7 @@ impl Shell {
         let (id, label, glyph) = match to {
             Place::Home => ("nav-home", nav::HOME, "home.svg"),
             Place::Library => ("nav-library", nav::LIBRARY, "library.svg"),
+            Place::Piles => ("nav-piles", nav::PILES, "pile.svg"),
         };
         let on = self.place == to;
         let color = if on { palette.surface } else { palette.muted };
@@ -335,7 +349,8 @@ impl Shell {
                     .flex_col()
                     .gap_1()
                     .child(self.destination(Place::Home, cx))
-                    .child(self.destination(Place::Library, cx)),
+                    .child(self.destination(Place::Library, cx))
+                    .child(self.destination(Place::Piles, cx)),
             )
             .child(div().flex_1())
             .child(
@@ -361,8 +376,11 @@ impl Render for Shell {
                     .map(|this| match self.pages.last() {
                         Some((Page::Title(title), _)) => this.child(title.clone()),
                         Some((Page::Found(found), _)) => this.child(found.clone()),
-                        None if self.place == Place::Home => this.child(self.home.clone()),
-                        None => this.child(self.library.clone()),
+                        None => match self.place {
+                            Place::Home => this.child(self.home.clone()),
+                            Place::Library => this.child(self.library.clone()),
+                            Place::Piles => this.child(self.piles.clone()),
+                        },
                     }),
             )
     }

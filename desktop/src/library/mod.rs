@@ -14,7 +14,7 @@ use crate::copy::{error, library as copy};
 use crate::prefs::{Prefs, ViewMode};
 use crate::shell::SIDEBAR;
 use crate::theme::{ActivePalette as _, RADIUS_MD};
-use crate::widgets::notice;
+use crate::widgets::{TYPING, notice, patiently};
 use entry::column_labels;
 use fit::Grid;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -33,11 +33,6 @@ use watchpile_server::api::{Entry, MediaType, Sort};
 const PADDING: f32 = 32.;
 /// A capa de uma linha da lista.
 const ROW_COVER: Size<Pixels> = size(px(36.), px(54.));
-/// Quanto a digitação espera antes de virar busca.
-const TYPING: Duration = Duration::from_millis(250);
-/// O esqueleto só aparece se a resposta demorar, e aí fica o bastante para ser visto.
-const SKELETON_AFTER: Duration = Duration::from_millis(200);
-const SKELETON_FOR: Duration = Duration::from_millis(300);
 
 /// O que quem mostra as telas precisa saber.
 pub enum Event {
@@ -55,7 +50,6 @@ pub struct Library {
     shelf: Entity<Shelf>,
     filters: Filters,
     sort: Sort,
-    prefs: Prefs,
     view: ViewMode,
     axis: Option<Axis>,
     total: Option<usize>,
@@ -93,15 +87,13 @@ impl Library {
                 | shelf::Event::Placed { .. } => {}
             }),
         ];
-        let prefs = Prefs::load(&client.data_dir);
         let mut this = Self {
+            view: Prefs::load(&client.data_dir).library_view,
             client,
             search,
             shelf,
             filters: Filters::default(),
             sort: Sort::default(),
-            view: prefs.library_view,
-            prefs,
             axis: None,
             total: None,
             failed: false,
@@ -128,27 +120,10 @@ impl Library {
                 let vocabulary = unknown.then(|| Vocabulary::load(&client)).transpose()?;
                 Ok((vocabulary, client.entries(&filters, sort)?))
             });
-            let skeleton = this
-                .update(cx, |_, cx| {
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(SKELETON_AFTER).await;
-                        this.update(cx, |this, cx| {
-                            this.skeleton = this.shelf.read(cx).entries.is_none();
-                            cx.notify();
-                        })
-                        .ok();
-                        cx.background_executor().timer(SKELETON_FOR).await;
-                    })
-                })
-                .ok();
-            let answer: Result<_> = asking.await;
-            if this.read_with(cx, |this, _| this.skeleton).unwrap_or(false)
-                && let Some(skeleton) = skeleton
-            {
-                skeleton.await;
-            }
+            let first = |this: &Self, cx: &App| this.shelf.read(cx).entries.is_none();
+            let answer: Result<_> =
+                patiently(&this, asking, first, |this| &mut this.skeleton, cx).await;
             this.update(cx, |this, cx| {
-                this.skeleton = false;
                 match answer {
                     Ok((vocabulary, entries)) => {
                         if whole {
@@ -193,8 +168,7 @@ impl Library {
 
     fn set_view(&mut self, view: ViewMode, cx: &mut Context<Self>) {
         self.view = view;
-        self.prefs.library_view = view;
-        self.prefs.save(&self.client.data_dir);
+        Prefs::change(&self.client.data_dir, |prefs| prefs.library_view = view);
         self.scroll = UniformListScrollHandle::new();
         self.shelf.update(cx, |shelf, cx| shelf.close_panel(cx));
         cx.notify();
