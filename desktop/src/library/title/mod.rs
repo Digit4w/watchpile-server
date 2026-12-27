@@ -671,7 +671,7 @@ impl Title {
 
     fn pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
         match pick {
-            Pick::Open => {}
+            Pick::Open | Pick::Reorder => {}
             Pick::Edit => {
                 self.show(None, window, cx);
                 let subject = Subject::existing(&self.entry);

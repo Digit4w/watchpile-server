@@ -1,5 +1,6 @@
 //! O que se faz com uma obra sem abrir a tela dela: o progresso exato, num
 //! painel, e o menu `⋯`.
+use super::carry::Grab;
 use super::entry::{EntryView, STATUSES};
 use super::piles::PilePicker;
 use super::shelf::{Event, Shelf};
@@ -101,6 +102,10 @@ impl Shelf {
             Pick::Edit => self.edit(id, window, cx),
             Pick::Piles => self.show(id, Panel::Piles, window, cx),
             Pick::Refresh => self.refresh(id, cx),
+            Pick::Reorder => {
+                self.open = None;
+                self.grab_by(Grab::Card(true), cx);
+            }
             Pick::Remove => self.show(id, Panel::Confirm, window, cx),
         }
     }
@@ -128,7 +133,11 @@ impl Shelf {
                 let pick = move |pick, window: &mut Window, cx: &mut App| {
                     owner.update(cx, |this, cx| this.pick(id, pick, window, cx));
                 };
-                menu(entry, this.refreshing.contains(&id), true, pick, cx)
+                let offers = Offers {
+                    opens: true,
+                    reorders: this.order.grab == Grab::Card(false),
+                };
+                menu(entry, this.refreshing.contains(&id), offers, pick, cx)
             })),
         }
     }
@@ -302,15 +311,24 @@ pub enum Pick {
     Edit,
     Piles,
     Refresh,
+    Reorder,
     Remove,
+}
+
+/// O que só existe em algumas telas.
+#[derive(Clone, Copy, Default)]
+pub struct Offers {
+    /// Na tela da própria obra não há para onde ir.
+    pub opens: bool,
+    /// Só onde a ordem é da pessoa.
+    pub reorders: bool,
 }
 
 /// Quem é dono do menu decide o que cada escolha faz.
 pub fn menu(
     entry: &Entry,
     refreshing: bool,
-    // Na tela da própria obra não há para onde ir.
-    opens: bool,
+    offers: Offers,
     pick: impl Fn(Pick, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> Div {
@@ -332,7 +350,7 @@ pub fn menu(
     };
     let ready = Action::Ready;
     div()
-        .when(opens, |this| {
+        .when(offers.opens, |this| {
             this.child(
                 menu_item("open", "icons/external-link.svg", copy::OPEN, ready, cx)
                     .on_click(on(Pick::Open)),
@@ -356,6 +374,12 @@ pub fn menu(
                 // O menu fica: a resposta ao clique é o próprio item.
                 .when(refresh == ready, |this| this.on_click(on(Pick::Refresh))),
         )
+        .when(offers.reorders, |this| {
+            this.child(
+                menu_item("reorder", "reorder.svg", copy::REORDER, ready, cx)
+                    .on_click(on(Pick::Reorder)),
+            )
+        })
         .child(menu_separator(cx))
         .child(
             menu_item(

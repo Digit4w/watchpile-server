@@ -324,6 +324,13 @@ impl Client {
         self.get(&format!("/api/home-widgets/{id}/entries"))
     }
 
+    /// Põe uma obra logo depois de outra num widget, ou no começo dele.
+    pub fn place_in_widget(&self, widget: i64, id: i64, after: Option<i64>) -> Result<()> {
+        let path = format!("/api/home-widgets/{widget}/entries/{id}");
+        self.patch(&path, json!({ "after": after }))?;
+        Ok(())
+    }
+
     pub fn piles(&self) -> Result<Vec<Pile>> {
         self.get("/api/piles")
     }

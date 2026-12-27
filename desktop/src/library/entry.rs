@@ -1,11 +1,12 @@
 //! A carta e a linha de uma obra.
 use super::actions::Panel;
+use super::carry::{Carried, Grab, Shift};
 use super::shelf::Shelf;
 use crate::assets::icon;
 use crate::copy::{entry as copy, library as columns};
 use crate::prefs::ViewMode;
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
-use crate::widgets::{hint, menu_row, pressable};
+use crate::widgets::{Pressable, hint, menu_row, pressable};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -50,6 +51,8 @@ pub struct EntryView<'a> {
     pub saving: bool,
     /// O painel desta obra que está aberto.
     pub open: Option<Panel>,
+    pub grab: Grab,
+    pub shift: Shift,
 }
 
 impl EntryView<'_> {
@@ -153,6 +156,48 @@ impl EntryView<'_> {
                 });
             },
         )
+    }
+
+    /// O lugar dela na lista, que fica vazio enquanto ela está na mão.
+    pub fn slot(
+        &self,
+        at: Size<Pixels>,
+        cx: &mut Context<Shelf>,
+        draw: impl FnOnce(&Self, &mut Context<Shelf>) -> AnyElement,
+    ) -> Div {
+        let Shift { by, away } = self.shift;
+        div()
+            .relative()
+            .left(by.x)
+            .top(by.y)
+            .w(at.width)
+            .h(at.height)
+            .flex()
+            .justify_center()
+            .when(!away, |this| this.child(draw(self, cx)))
+    }
+
+    /// Por onde o ponteiro a pega. Com o foco aqui, as setas a mudam de lugar.
+    fn grip(&self, cx: &mut Context<Shelf>) -> Pressable {
+        let id = self.entry.id;
+        let shelf = cx.entity();
+        pressable(self.key("grip"), copy::DRAG, true, cx)
+            .cursor(CursorStyle::OpenHand)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    this.order.pressed = event.position;
+                }),
+            )
+            .on_drag(Carried, move |_, _, _, cx| {
+                shelf.update(cx, |this, cx| this.pick_up(id, cx));
+                cx.new(|_| Empty)
+            })
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                if this.step(id, &event.keystroke.key, cx) {
+                    cx.stop_propagation();
+                }
+            }))
     }
 
     /// Abre a obra. Fica embaixo dos controles: o clique que um deles recebe para
@@ -266,6 +311,7 @@ impl EntryView<'_> {
             }
         });
 
+        let moving = self.grab == Grab::Card(true);
         div()
             .id(self.key("entry"))
             .group(CARD)
@@ -283,8 +329,9 @@ impl EntryView<'_> {
                 if small { 24. } else { 30. },
                 cx,
             ))
-            .child(self.link(cx))
-            .child(self.shortcuts(small, cx))
+            .when(!moving, |this| {
+                this.child(self.link(cx)).child(self.shortcuts(small, cx))
+            })
             .child(
                 div()
                     .absolute()
@@ -323,6 +370,11 @@ impl EntryView<'_> {
                     )
                     .children(control),
             )
+            // Por cima de tudo: a carta que se leva não abre nem conta.
+            .when(moving, |this| {
+                let grip = self.grip(cx).absolute().inset_0().occlude();
+                this.child(grip.rounded(RADIUS_MD))
+            })
             .test_support()
             .into_any_element()
     }
@@ -352,6 +404,34 @@ impl EntryView<'_> {
             };
             fixed(PROGRESS_WIDTH).child(control)
         });
+        let palette = cx.palette();
+        let handle = (self.grab == Grab::Handle).then(|| {
+            let grip = self
+                .grip(cx)
+                .h_8()
+                .w(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(hint(copy::DRAG))
+                .child(icon("icons/grip-vertical.svg", 16., palette.faint));
+            self.on_hover(ROW)
+                .flex_none()
+                .on_mouse_up(MouseButton::Left, stop)
+                .child(grip)
+                // Sem lugar próprio aqui: ela cobre a capa enquanto aparece.
+                .when(narrow, |this| {
+                    this.absolute()
+                        .left_1()
+                        .rounded(RADIUS_SM)
+                        .bg(palette.glass)
+                })
+        });
+        let (handle_over, handle_beside) = if narrow {
+            (handle, None)
+        } else {
+            (None, handle)
+        };
         div()
             .id(self.key("entry"))
             .group(ROW)
@@ -363,6 +443,7 @@ impl EntryView<'_> {
             .gap_3()
             .aria_label(entry.title.clone())
             .child(self.link(cx))
+            .children(handle_beside)
             .child(cover(
                 &entry.title,
                 self.image.clone(),
@@ -381,9 +462,10 @@ impl EntryView<'_> {
                     .child(entry.title.clone()),
             )
             .children(control)
+            .children(handle_over)
             .child(self.row_menu(cx).when(narrow, |this| {
                 // Sem lugar próprio aqui: ele cobre o fim do título enquanto aparece.
-                this.absolute().right_0().bg(cx.palette().card)
+                this.absolute().right_0().bg(palette.card)
             }))
             .test_support()
             .into_any_element()

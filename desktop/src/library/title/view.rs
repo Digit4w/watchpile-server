@@ -7,7 +7,7 @@ use super::{Notes, PREVIEW_COVER, Panel, Preview, Title};
 use crate::assets::icon;
 use crate::copy::{entry as shared, piles, title as copy, title::sources};
 use crate::library::PADDING;
-use crate::library::actions::{WIDTH, menu, piles as piles_panel};
+use crate::library::actions::{Offers, WIDTH, menu, piles as piles_panel};
 use crate::library::entry::{cover, date, status_menu};
 use crate::theme::{ActivePalette as _, RADIUS_LG, RADIUS_MD};
 use crate::widgets::{confirm, notice, pressable};
@@ -299,7 +299,7 @@ impl Title {
                 let pick = move |pick, window: &mut Window, cx: &mut App| {
                     owner.update(cx, |this, cx| this.pick(pick, window, cx));
                 };
-                menu(&this.entry, this.refreshing, false, pick, cx)
+                menu(&this.entry, this.refreshing, Offers::default(), pick, cx)
             }
         }
     }
