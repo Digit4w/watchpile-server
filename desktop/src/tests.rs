@@ -2838,6 +2838,100 @@ fn empties_one_cache_at_a_time(cx: &mut TestAppContext) {
     backend.close().unwrap();
 }
 
+#[gpui_kit::test]
+fn tells_of_a_new_version_and_where_to_get_it(cx: &mut TestAppContext) {
+    use crate::copy::settings::updates as copy;
+    let dir = TempDir::new("updates");
+    let (backend, client) = signed_in(&dir, cx);
+    only_tmdb(&dir);
+    let database = rusqlite::Connection::open(dir.0.join("watchpile.db")).unwrap();
+    // Conferida agora, ninguém pergunta à internet.
+    let learn = |version: &str| {
+        let page = "https://example.com/notas";
+        database
+            .execute(
+                "UPDATE settings SET update_check_enabled = 1, update_latest_version = ?1,
+                        update_latest_url = ?2, update_checked_at = unixepoch()",
+                [version, page],
+            )
+            .unwrap();
+    };
+    learn("v98.0.0");
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+
+    // Desligar esquece a versão, e o aviso dela sai do sino na hora.
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "bell"), "Notifications, 2 unread");
+        window.click("nav-settings", cx);
+    });
+    update(window, cx, |window, cx| window.click("Updates", cx));
+    update(window, cx, |window, cx| window.click("daily-check", cx));
+    assert!(!client.updates().unwrap().enabled);
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "verdict"), copy::OFF);
+        assert!(window.try_find("release").is_none());
+        assert_eq!(window.find("check-updates").disabled(), Some(true));
+        window.click("leave-settings", cx);
+    });
+    learn("v99.0.0");
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "bell"), "Notifications, 1 unread");
+        window.click("nav-home", cx);
+    });
+
+    // Do aviso se chega aqui, e numa janela baixa a coluna rola até a seção.
+    let low = open_app(size(px(800.), px(560.)), &backend, cx);
+    update(low, cx, |window, cx| window.click("bell", cx));
+    let notices = client.notifications(None, None).unwrap().notifications;
+    let news = notices.iter().find(|one| one.kind == "update-available");
+    let news = news.unwrap().id as usize;
+    update(low, cx, |window, cx| {
+        assert_eq!(window.find(("set-up", news)).label(), Some("Open updates"));
+        window.click(("set-up", news), cx);
+    });
+    update(low, cx, |window, cx| {
+        let (section, last) = (window.find("Updates"), window.find("About"));
+        assert!(section.bounds().bottom() <= last.bounds().top());
+        assert_eq!(told(window, "INSTALLED"), client.version().unwrap());
+        assert_eq!(told(window, "verdict"), "Watchpile v99.0.0 is available.");
+        assert_eq!(told(window, "checked"), "Last checked now.");
+        window.click("release", cx);
+    });
+    let opened = cx.opened_url();
+    assert_eq!(opened.as_deref(), Some("https://example.com/notas"));
+
+    learn(&client.version().unwrap());
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Updates", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "verdict"), copy::NEWEST);
+        assert_eq!(window.find("daily-check").checked(), Some(true));
+        // O servidor recusa procurar quando está desligado, e a tela ainda não sabe.
+        database
+            .execute("UPDATE settings SET update_check_enabled = 0", [])
+            .unwrap();
+        window.click("check-updates", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "updates-error"), copy::NOT_CHECKED);
+        assert_ne!(window.find("check-updates").disabled(), Some(true));
+        database
+            .execute_batch(
+                "CREATE TRIGGER stuck BEFORE UPDATE ON settings
+                 BEGIN SELECT RAISE(ABORT, 'no'); END",
+            )
+            .unwrap();
+        window.click("daily-check", cx);
+    });
+    // O que não se gravou volta ao que era.
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "updates-error"), copy::NOT_SAVED);
+        assert_eq!(window.find("daily-check").checked(), Some(true));
+    });
+    backend.close().unwrap();
+}
+
 /// Deixa o relógio correr até a tela dizer isto. Quem faz o trabalho é o servidor, no
 /// tempo dele.
 fn until(window: AnyWindowHandle, cx: &mut TestAppContext, said: impl Fn(&Window) -> bool) {

@@ -35,6 +35,7 @@ fn remedy(kind: &str) -> Option<Section> {
     match kind {
         "provider-missing-key" | "provider-embedded-key" => Some(Section::Providers),
         "import-finished" | "import-failed" => Some(Section::Import),
+        "update-available" => Some(Section::Updates),
         _ => None,
     }
 }

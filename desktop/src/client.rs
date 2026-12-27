@@ -13,7 +13,7 @@ use watchpile_server::api::{
     Audience, Cleared, Credentials, Details, Entry, History, ImportMode, ImportStatus, Link,
     LogFilter, LogPage, MediaType, Meta, Notifications, Pile, PileSort, PileWithDetails, Probed,
     Provider, ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status,
-    Storage, Template, Unit, Units, Unread, User, Visibility, Widget, encode, setup,
+    Storage, Template, Unit, Units, Unread, Updates, User, Visibility, Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -304,6 +304,21 @@ impl Client {
     pub fn version(&self) -> Result<String> {
         let Meta { version } = self.get("/api/meta")?;
         Ok(version)
+    }
+
+    pub fn updates(&self) -> Result<Updates> {
+        self.get("/api/updates")
+    }
+
+    /// Pergunta agora se saiu versão nova.
+    pub fn check_updates(&self) -> Result<Updates> {
+        read(self.post("/api/updates/check", ())?)
+    }
+
+    /// Liga ou desliga a pergunta de todo dia.
+    pub fn set_update_check(&self, enabled: bool) -> Result<Updates> {
+        let request = self.agent.put(format!("{}/api/updates/check", self.origin));
+        read(self.send(request, json!({ "enabled": enabled }))?)
     }
 
     pub fn storage(&self) -> Result<Storage> {

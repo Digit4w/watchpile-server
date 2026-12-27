@@ -10,6 +10,7 @@ mod preferences;
 mod providers;
 mod saving;
 mod storage;
+mod updates;
 
 use crate::assets::icon;
 use crate::client::{Client, Failure};
@@ -31,6 +32,8 @@ pub enum Event {
     Retyped,
     /// Um provedor ganhou ou perdeu uma chave.
     Configured,
+    /// Mudou o que se sabe da versão nova.
+    Checked,
     /// Um trabalho do servidor mudou as obras.
     Imported,
     /// Não sobrou obra nenhuma.
@@ -52,6 +55,7 @@ pub enum Section {
     Providers,
     Storage,
     Logs,
+    Updates,
     About,
 }
 
@@ -67,6 +71,7 @@ const INSTANCE: &[Section] = &[
     Section::Providers,
     Section::Storage,
     Section::Logs,
+    Section::Updates,
 ];
 
 impl Section {
@@ -80,6 +85,7 @@ impl Section {
             Self::Providers => "icons/share-2.svg",
             Self::Storage => "icons/hard-drive.svg",
             Self::Logs => "icons/scroll-text.svg",
+            Self::Updates => "icons/circle-arrow-up.svg",
             Self::About => "icons/info.svg",
         }
     }
@@ -118,6 +124,8 @@ pub struct Settings {
     pending: usize,
     mounted: Vec<Mounted>,
     scroll: ScrollHandle,
+    /// A coluna, que numa janela baixa também rola.
+    sections: ScrollHandle,
 }
 
 impl EventEmitter<Event> for Settings {}
@@ -132,6 +140,7 @@ impl Settings {
             pending: 0,
             mounted: Vec::new(),
             scroll: ScrollHandle::new(),
+            sections: ScrollHandle::new(),
         }
     }
 
@@ -141,8 +150,15 @@ impl Settings {
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let section = self.next.take().unwrap_or(Section::Account);
-        self.show(section, window, cx);
+        self.lead(section, window, cx);
         self.count(cx);
+    }
+
+    /// Mostra uma seção que não se escolheu na coluna, e que pode estar fora da vista.
+    fn lead(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        let group = usize::from(INSTANCE.contains(&section));
+        self.sections.scroll_to_item(group);
+        self.show(section, window, cx);
     }
 
     /// Sem resposta fica o número que já estava.
@@ -201,7 +217,7 @@ impl Settings {
                 load: Box::new(move |cx| panel.update(cx, |panel, cx| panel.load(cx))),
                 _listening: cx.subscribe_in(view, window, |this, _, event, window, cx| {
                     match event {
-                        Event::Show(section) => return this.show(*section, window, cx),
+                        Event::Show(section) => return this.lead(*section, window, cx),
                         Event::Retyped | Event::Configured => this.count(cx),
                         _ => {}
                     }
@@ -255,6 +271,12 @@ impl Settings {
                 cx,
             ),
             Section::Logs => mounted(section, &cx.new(|_| logs::Logs::new(client)), window, cx),
+            Section::Updates => mounted(
+                section,
+                &cx.new(|_| updates::Updates::new(client)),
+                window,
+                cx,
+            ),
             Section::About => mounted(section, &cx.new(|_| about::About::new(client)), window, cx),
         }
     }
@@ -324,14 +346,24 @@ impl Settings {
             .child(
                 // Numa janela baixa as seções não cabem, e a saída e a última ficam.
                 div()
-                    .id("sections")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_6()
-                    .children(groups),
+                    // A barra fica na margem, e não em cima do número de uma seção.
+                    .mr(px(-16.))
+                    .child(
+                        div()
+                            .id("sections")
+                            .size_full()
+                            .pr_4()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.sections)
+                            .flex()
+                            .flex_col()
+                            .gap_6()
+                            .children(groups),
+                    )
+                    .vertical_scrollbar(&self.sections),
             )
             .child(
                 div()
