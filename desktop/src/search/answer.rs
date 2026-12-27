@@ -9,6 +9,7 @@ use crate::library::fit::Grid;
 use crate::library::skeleton;
 use crate::library::title::{CardLook, catalog_card};
 use crate::settings::remedy;
+use crate::shell::room;
 use crate::theme::{ActivePalette as _, RADIUS_SM};
 use crate::widgets::notice;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -18,7 +19,7 @@ use watchpile_server::api::{Found, Obstacle, Refusal, Relation};
 
 impl Search {
     pub(super) fn hold_covers(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let grid = Grid::new(Self::width(window), false);
+        let grid = Grid::new(room(window, cx), false);
         self.covers.update(cx, |covers, cx| {
             let found = self.answer.iter().flat_map(|(_, answer)| &answer.results);
             let art = (0..).zip(found);
@@ -84,7 +85,7 @@ impl Search {
             return source.map(|source| self.idle(&source.name, cx));
         }
         if self.skeleton {
-            return Some(skeleton(Self::width(window)));
+            return Some(skeleton(room(window, cx)));
         }
         let (query, results) = self.answer.as_ref()?;
         if results.results.is_empty() {
@@ -207,7 +208,7 @@ impl Search {
     }
 
     fn results(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let grid = Grid::new(Self::width(window), false);
+        let grid = Grid::new(room(window, cx), false);
         let answer = self.answer.as_ref();
         let cards = answer.into_iter().flat_map(|(query, answer)| {
             (0..).zip(&answer.results).map(|(index, found)| {

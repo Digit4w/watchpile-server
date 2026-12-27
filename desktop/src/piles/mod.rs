@@ -11,7 +11,7 @@ use crate::client::{Client, Failure, Result};
 use crate::copy::{error, pile_list as copy};
 use crate::library::fit::Grid;
 use crate::prefs::{Prefs, ViewMode};
-use crate::shell::SIDEBAR;
+use crate::shell::{PADDING, room};
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
 use crate::widgets::{TYPING, notice, patiently};
 use gpui_kit::component::button::Button;
@@ -27,8 +27,6 @@ use tile::{Menu, PileView, ROW_ART, cover_of};
 use watchpile_server::api::{PileSort, PileWithDetails};
 
 pub use pins::{Open, Pins};
-
-const PADDING: f32 = 32.;
 
 pub enum Event {
     /// A sessão caiu enquanto a tela estava aberta.
@@ -272,12 +270,8 @@ impl Piles {
         self.piles.as_ref().map_or(0, Vec::len)
     }
 
-    fn width(window: &Window) -> f32 {
-        f32::from(window.viewport_size().width - SIDEBAR) - PADDING * 2.
-    }
-
-    fn grid(&self, window: &Window) -> Option<Grid> {
-        (!self.view.is_list()).then(|| Grid::squares(Self::width(window)))
+    fn grid(&self, window: &Window, cx: &App) -> Option<Grid> {
+        (!self.view.is_list()).then(|| Grid::squares(room(window, cx)))
     }
 
     fn render_rows(
@@ -286,7 +280,7 @@ impl Piles {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let grid = self.grid(window);
+        let grid = self.grid(window, cx);
         let columns = grid.map_or(1, |grid| grid.columns);
         let last = (rows.end * columns).min(self.len());
         let visible = (rows.start * columns).min(last)..last;
@@ -336,8 +330,8 @@ impl Piles {
             .collect()
     }
 
-    fn skeleton(window: &Window) -> impl IntoElement {
-        let grid = Grid::squares(Self::width(window));
+    fn skeleton(window: &Window, cx: &App) -> impl IntoElement {
+        let grid = Grid::squares(room(window, cx));
         let side = grid.card.width;
         let line = |width: f32, height: f32| {
             Skeleton::new()
@@ -396,7 +390,7 @@ impl Piles {
 
 impl Render for Piles {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let columns = self.grid(window).map_or(1, |grid| grid.columns);
+        let columns = self.grid(window, cx).map_or(1, |grid| grid.columns);
         let rows = self.len().div_ceil(columns);
         let listing = rows > 0 && !self.failed;
         if !listing {
@@ -407,7 +401,7 @@ impl Render for Piles {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.header(Self::width(window), cx))
+            .child(self.header(room(window, cx), cx))
             .child(
                 div()
                     .flex_1()
@@ -415,7 +409,7 @@ impl Render for Piles {
                     .flex()
                     .flex_col()
                     .pt_4()
-                    .when(self.skeleton, |this| this.child(Self::skeleton(window)))
+                    .when(self.skeleton, |this| this.child(Self::skeleton(window, cx)))
                     .when(self.failed || self.piles.is_some() && !listing, |this| {
                         this.child(self.nothing(cx))
                     })

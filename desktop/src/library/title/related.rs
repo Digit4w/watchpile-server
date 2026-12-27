@@ -52,8 +52,8 @@ impl Related {
 
 impl Catalog {
     pub(super) fn related(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
-        let small = narrow(window);
-        let grid = Grid::new(body_width(window).into(), small);
+        let small = narrow(window, cx);
+        let grid = Grid::new(body_width(window, cx).into(), small);
         let row = grid.card.height + px(grid.gap);
         let screen = on_screen(&self.scroll, window);
         let near = self.related.iter().flat_map(|section| {

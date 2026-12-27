@@ -11,7 +11,7 @@ use crate::library::piles::PilePicker;
 use crate::library::shelf::Vocabulary;
 use crate::prefs::Prefs;
 use crate::settings::Section;
-use crate::shell::SIDEBAR;
+use crate::shell::PADDING;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{TYPING, patiently};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -21,8 +21,6 @@ use sources::Sources;
 use std::slice::from_ref;
 use std::time::Duration;
 use watchpile_server::api::{Entry, MediaType, Relation, Results, Status};
-
-const PADDING: f32 = 32.;
 
 pub enum Event {
     /// Ver a obra no provedor. Vão junto os tipos que ela pode ter.
@@ -282,10 +280,6 @@ impl Search {
         form::open(client, subject, types, window, cx, |_, _, _, cx| {
             cx.emit(Event::Added);
         });
-    }
-
-    fn width(window: &Window) -> f32 {
-        f32::from(window.viewport_size().width - SIDEBAR) - PADDING * 2.
     }
 }
 

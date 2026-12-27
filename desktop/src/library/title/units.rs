@@ -201,7 +201,11 @@ impl Catalog {
             .map_or(Some(0), |number| offset(groups, number))
             .filter(|_| self.counts());
 
-        let still = if narrow(window) { SMALL_STILL } else { STILL };
+        let still = if narrow(window, cx) {
+            SMALL_STILL
+        } else {
+            STILL
+        };
         let row = still.height + ROW_PADDING * 2.;
         let palette = cx.palette();
         Some(match &self.units {

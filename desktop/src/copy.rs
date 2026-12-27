@@ -21,6 +21,8 @@ pub mod nav {
     pub const SEARCH: &str = "Search";
     pub const SETTINGS: &str = "Settings";
     pub const PINNED: &str = "PINNED";
+    pub const COLLAPSE: &str = "Collapse sidebar";
+    pub const EXPAND: &str = "Expand sidebar";
 }
 
 pub mod account {

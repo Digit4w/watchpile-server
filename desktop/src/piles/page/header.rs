@@ -6,6 +6,7 @@ use crate::copy::{library, pile as copy, pile_list, since};
 use crate::library::entry::type_icon;
 use crate::library::header::filter_chip;
 use crate::prefs::ViewMode;
+use crate::shell::room;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{
     Action, LABELS_MAIN, choose, confirm, menu_axis, menu_back, menu_item, menu_row, menu_section,
@@ -30,7 +31,7 @@ impl PilePage {
     pub fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let palette = cx.palette();
         let pile = &self.pile.pile;
-        let width = Self::width(window);
+        let width = room(window, cx);
         let beside = width - f32::from(ART) - BESIDE;
         let count = if self.pile.entry_count == 0 {
             copy::NO_TITLES.to_owned()

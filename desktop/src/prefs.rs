@@ -36,6 +36,8 @@ impl ViewMode {
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
+    /// A barra lateral só com os ícones.
+    pub sidebar_collapsed: bool,
     pub library_view: ViewMode,
     pub piles_view: ViewMode,
     /// Dentro de uma pilha.

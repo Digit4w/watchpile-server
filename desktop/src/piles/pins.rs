@@ -3,8 +3,9 @@ use super::tile::{MINI_ART, art, cover_of};
 use crate::art::Covers;
 use crate::client::Client;
 use crate::copy::nav;
+use crate::shell::collapsed;
 use crate::theme::{ActivePalette as _, RADIUS_MD};
-use crate::widgets::pressable;
+use crate::widgets::{hint, pressable};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use watchpile_server::api::{PileSort, PileWithDetails};
@@ -75,26 +76,31 @@ impl Render for Pins {
             let art = paths.iter().map(|(id, path)| (*id, path.as_str()));
             covers.hold(art, size(MINI_ART, MINI_ART), window, cx);
         });
+        let closed = collapsed(cx);
         let rows = self.piles.iter().map(|pile| {
             let id = pile.pile.id;
             let open = pile.clone();
             let name = pile.pile.name.clone();
-            pressable(("pinned", id as usize), name.clone(), true, cx)
+            let row = pressable(("pinned", id as usize), name.clone(), true, cx)
                 .role(Role::Link)
                 .flex_none()
-                .px_3()
-                .py_2()
                 .flex()
                 .items_center()
-                .gap_3()
                 .rounded(RADIUS_MD)
                 .text_size(px(14.))
                 .line_height(px(20.))
                 .text_color(palette.muted)
                 .hover(|style| style.bg(palette.raised).text_color(palette.ink))
-                .child(art(pile, self.covers.read(cx).image(id), MINI_ART, cx))
-                .child(div().min_w_0().truncate().child(name))
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(open.clone()))))
+                .child(art(pile, self.covers.read(cx).image(id), MINI_ART, cx));
+            let row = if closed {
+                row.size_10().justify_center().tooltip(hint(name))
+            } else {
+                row.px_3()
+                    .py_2()
+                    .gap_3()
+                    .child(div().min_w_0().truncate().child(name))
+            };
+            row.on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(open.clone()))))
         });
         // Um título sobre nada não diria nada.
         div().size_full().when(!self.piles.is_empty(), |this| {
@@ -110,16 +116,19 @@ impl Render for Pins {
                     .border_color(palette.line)
                     .pt_4()
                     .pb_2()
-                    .child(
-                        div()
-                            .flex_none()
-                            .px_3()
-                            .pb_1()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(palette.faint)
-                            .child(nav::PINNED),
-                    )
+                    .when(closed, |this| this.items_center())
+                    .when(!closed, |this| {
+                        this.child(
+                            div()
+                                .flex_none()
+                                .px_3()
+                                .pb_1()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(palette.faint)
+                                .child(nav::PINNED),
+                        )
+                    })
                     .children(rows),
             )
         })

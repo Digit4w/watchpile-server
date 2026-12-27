@@ -472,27 +472,51 @@ pub fn destination(
     on: bool,
     cx: &App,
 ) -> Pressable {
+    let color = destination_tint(on, cx);
+    lit(id, label, on, cx)
+        .px_3()
+        .py_2()
+        .gap_3()
+        .child(icon(glyph, 18., color))
+        .child(label)
+}
+
+/// O mesmo, na barra recolhida: o nome fica na dica e para quem não vê a tela.
+pub fn compact_destination(
+    id: &'static str,
+    label: &'static str,
+    glyph: &'static str,
+    on: bool,
+    cx: &App,
+) -> Pressable {
+    lit(id, label, on, cx)
+        .size_10()
+        .justify_center()
+        .tooltip(hint(label))
+        .child(icon(glyph, 18., destination_tint(on, cx)))
+}
+
+fn destination_tint(on: bool, cx: &App) -> Hsla {
     let palette = cx.palette();
-    let color = if on { palette.surface } else { palette.muted };
+    if on { palette.surface } else { palette.muted }
+}
+
+fn lit(id: &'static str, label: &'static str, on: bool, cx: &App) -> Pressable {
+    let palette = cx.palette();
     pressable(id, label, true, cx)
         .role(Role::Link)
         .aria_selected(on)
-        .px_3()
-        .py_2()
         .flex()
         .items_center()
-        .gap_3()
         .rounded(RADIUS_MD)
         .text_size(px(14.))
-        .text_color(color)
+        .text_color(destination_tint(on, cx))
         .when(on, |this| {
             this.bg(palette.ink).font_weight(FontWeight::MEDIUM)
         })
         .when(!on, |this| {
             this.hover(|style| style.bg(palette.raised).text_color(palette.ink))
         })
-        .child(icon(glyph, 18., color))
-        .child(label)
 }
 
 /// Uma das opções lado a lado em que sempre há uma escolhida.
