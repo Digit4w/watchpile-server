@@ -6,17 +6,19 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-use ureq::http::{Response, header};
+use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Credentials, Details, Entry, History, Link, MediaType, Pile, Sort, Status, Unit, Units, User,
-    Visibility, setup,
+    Credentials, Details, Entry, History, Link, MediaType, Pile, Reason, Relation, Sort, Status,
+    Unit, Units, User, Visibility, encode, setup,
 };
 
 #[derive(Debug)]
 pub enum Failure {
     /// O servidor respondeu que não, com este status.
     Refused(u16),
+    /// Ele respondeu, e quem não respondeu foi o provedor.
+    Unavailable(Reason),
     /// Não houve resposta, ou ela não era o que se esperava.
     Broken(anyhow::Error),
 }
@@ -24,6 +26,41 @@ pub enum Failure {
 impl<E: Into<anyhow::Error>> From<E> for Failure {
     fn from(error: E) -> Self {
         Self::Broken(error.into())
+    }
+}
+
+/// De quem se pergunta: uma obra da biblioteca, ou uma do catálogo do provedor.
+#[derive(Clone)]
+pub enum Source {
+    Entry(i64),
+    Provider(Relation),
+}
+
+impl Source {
+    fn path(&self) -> String {
+        match self {
+            Self::Entry(id) => format!("/api/entries/{id}"),
+            Self::Provider(title) => format!(
+                "/api/search/{}/{}",
+                encode(&title.provider),
+                encode(&title.external_id)
+            ),
+        }
+    }
+
+    /// O id de um provedor só vale dentro do tipo.
+    fn media_type(&self) -> &str {
+        match self {
+            Self::Entry(_) => "",
+            Self::Provider(title) => &title.media_type,
+        }
+    }
+
+    fn details(&self) -> String {
+        match self {
+            Self::Entry(_) => self.path() + "/details",
+            Self::Provider(_) => self.path(),
+        }
     }
 }
 
@@ -190,8 +227,8 @@ impl Client {
     }
 
     /// O que o provedor diz da obra. Pode levar segundos.
-    pub fn details(&self, id: i64) -> Result<Details> {
-        self.get(&format!("/api/entries/{id}/details"))
+    pub fn details(&self, source: &Source) -> Result<Details> {
+        read(self.fetch(&source.details(), [("type", source.media_type())])?)
     }
 
     pub fn add_entry(&self, entry: Value) -> Result<Entry> {
@@ -248,10 +285,10 @@ impl Client {
     }
 
     /// As partes da obra. Sem grupo, a lista inteira.
-    pub fn units(&self, id: i64, group: Option<i64>) -> Result<Vec<Unit>> {
+    pub fn units(&self, source: &Source, group: Option<i64>) -> Result<Vec<Unit>> {
         let group = group.map(|group| group.to_string()).unwrap_or_default();
-        let path = format!("/api/entries/{id}/units");
-        let units: Units = read(self.fetch(&path, [("group", &group)])?)?;
+        let query = [("group", group.as_str()), ("type", source.media_type())];
+        let units: Units = read(self.fetch(&(source.path() + "/units"), query)?)?;
         Ok(units.units)
     }
 
@@ -272,12 +309,21 @@ fn word(value: impl Serialize) -> String {
     }
 }
 
-fn accepted(response: Response<ureq::Body>) -> Result<Response<ureq::Body>> {
-    if response.status().is_success() {
-        Ok(response)
-    } else {
-        Err(Failure::Refused(response.status().as_u16()))
+fn accepted(mut response: Response<ureq::Body>) -> Result<Response<ureq::Body>> {
+    #[derive(serde::Deserialize)]
+    struct Unavailable {
+        reason: Reason,
     }
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    if status == StatusCode::SERVICE_UNAVAILABLE
+        && let Ok(Unavailable { reason }) = response.body_mut().read_json()
+    {
+        return Err(Failure::Unavailable(reason));
+    }
+    Err(Failure::Refused(status.as_u16()))
 }
 
 fn read<T: DeserializeOwned>(response: Response<ureq::Body>) -> Result<T> {

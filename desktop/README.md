@@ -24,8 +24,8 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | `/login` | entrar, criar a primeira conta, sair | |
 | `/setup` | | idioma e tipos da instalação |
 | `/library` | quatro modos, busca, filtros, ordenação, `+`/`−`, progresso exato, status, adicionar, editar, pôr em pilha, reler do provedor, remover e capas | |
-| `/library/:id` | progresso, tempo, status, nota, notas, pilhas, o que o provedor diz da obra, links, temporadas e episódios, e as mesmas ações do menu da carta | obras relacionadas, recomendações e troca de fonte |
-| `/search/:provider/:id` | | tudo |
+| `/library/:id` | progresso, tempo, status, nota, notas, pilhas, o que o provedor diz da obra, links, temporadas e episódios, obras relacionadas e parecidas, e as mesmas ações do menu da carta | troca de fonte |
+| `/search/:provider/:id` | a mesma página, só com o que o provedor diz, e adicionar à biblioteca | |
 | `/` (Home) | | tudo |
 | `/piles`, `/piles/:id` | | tudo |
 | `/search` | | tudo |

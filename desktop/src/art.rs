@@ -53,6 +53,16 @@ impl Covers {
         cx.notify();
     }
 
+    /// Solta tudo. A tela saiu da frente, ou acabou.
+    pub fn release(&mut self, cx: &mut Context<Self>) {
+        self.queue.clear();
+        for (_, cover) in std::mem::take(&mut self.covers).into_values() {
+            if let Cover::Ready(image) = cover {
+                cx.drop_image(image, None);
+            }
+        }
+    }
+
     /// Passa a segurar exatamente estas capas, neste tamanho.
     pub fn hold<'a>(
         &mut self,

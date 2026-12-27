@@ -7,8 +7,6 @@ mod header;
 mod piles;
 pub mod title;
 
-pub use title::Title;
-
 use crate::art::Covers;
 use crate::client::{Client, Failure, Filters, Result};
 use crate::copy::{error, library as copy};

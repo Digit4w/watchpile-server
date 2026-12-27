@@ -307,27 +307,7 @@ impl EntryView<'_> {
                     .children(done_left),
             )
             .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    // Um pixel além da carta: a borda da capa cai em fração de pixel e
-                    // apareceria como um fio embaixo.
-                    .bottom(px(-1.))
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .px_2()
-                    .pt(px(if small { 24. } else { 32. }))
-                    .pb(px(if small { 7. } else { 9. }))
-                    // Sólido até 35%: é o que segura o título sobre capa branca. E de
-                    // canto reto: a base tem a cor da página, e arredondada deixaria
-                    // um fio da capa no contorno.
-                    .bg(linear_gradient(
-                        0.,
-                        linear_color_stop(palette.surface, 0.35),
-                        linear_color_stop(palette.surface.opacity(0.), 1.),
-                    ))
+                caption(small, cx)
                     .when(small, |this| {
                         this.invisible().group_hover(CARD, |style| style.visible())
                     })
@@ -433,6 +413,31 @@ impl EntryView<'_> {
             .test_support()
             .into_any_element()
     }
+}
+
+/// A base de uma carta, onde fica o que se escreve sobre a capa.
+pub fn caption(small: bool, cx: &App) -> Div {
+    let surface = cx.palette().surface;
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        // Um pixel além da carta: a borda da capa cai em fração de pixel e apareceria
+        // como um fio embaixo.
+        .bottom(px(-1.))
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .px_2()
+        .pt(px(if small { 24. } else { 32. }))
+        .pb(px(if small { 7. } else { 9. }))
+        // Sólido até 35%: é o que segura o título sobre capa branca. E de canto reto: a
+        // base tem a cor da página, e arredondada deixaria um fio da capa no contorno.
+        .bg(linear_gradient(
+            0.,
+            linear_color_stop(surface, 0.35),
+            linear_color_stop(surface.opacity(0.), 1.),
+        ))
 }
 
 /// A capa, ou a inicial do título no lugar dela.
