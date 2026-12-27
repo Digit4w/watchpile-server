@@ -311,6 +311,11 @@ impl Client {
         read(self.patch(&format!("/api/home-widgets/{id}"), change)?)
     }
 
+    pub fn arrange_widgets(&self, widgets: Vec<Value>) -> Result<()> {
+        self.patch("/api/home-widgets/layout", json!({ "widgets": widgets }))?;
+        Ok(())
+    }
+
     pub fn remove_widget(&self, id: i64) -> Result<()> {
         self.delete(&format!("/api/home-widgets/{id}"))
     }

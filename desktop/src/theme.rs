@@ -38,9 +38,16 @@ pub const RADIUS_SM: Pixels = px(10.);
 pub const RADIUS_MD: Pixels = px(12.);
 pub const RADIUS_LG: Pixels = px(16.);
 
-/// `--motion-chrome`, na curva `--ease-chrome`.
+/// `--motion-chrome`.
+pub const CHROME: Duration = Duration::from_millis(220);
+
+/// `--ease-chrome`.
+pub fn chrome_ease() -> impl Fn(f32) -> f32 {
+    cubic_bezier(0.2, 0., 0., 1.)
+}
+
 pub fn chrome_motion() -> Animation {
-    Animation::new(Duration::from_millis(220)).with_easing(cubic_bezier(0.2, 0., 0., 1.))
+    Animation::new(CHROME).with_easing(chrome_ease())
 }
 
 /// `--opacity-disabled`.

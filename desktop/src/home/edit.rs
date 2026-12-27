@@ -1,5 +1,7 @@
 //! O modo de arrumar a Home: a barra que o liga, e o painel de onde vêm os widgets.
 use super::Home;
+use super::gesture::{Grip, Held};
+use super::layout::Place;
 use crate::assets::icon;
 use crate::copy::home as copy;
 use crate::theme::{ActivePalette as _, RADIUS_LG, RADIUS_MD, chrome_motion};
@@ -12,8 +14,6 @@ use watchpile_server::api::Kind;
 const PICKER: Pixels = px(288.);
 /// O `stats` existe no servidor e ainda não mostra nada, então não se oferece.
 pub const OFFERED: [Kind; 3] = [Kind::List, Kind::Grid, Kind::Scroll];
-/// Meia largura, e a altura de uma fileira de cartas.
-const NEW: (i64, i64) = (6, 4);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mode {
@@ -28,26 +28,28 @@ impl Home {
     pub fn switch(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.mode = mode;
         self.unadded = false;
+        self.unarranged = false;
+        self.let_go(cx);
         let editing = mode != Mode::Looking;
         self.each(cx, |tile, cx| tile.edit(editing, cx));
         cx.notify();
     }
 
-    fn add(&mut self, kind: Kind, cx: &mut Context<Self>) {
-        if self.adding {
+    /// Cria o widget no último destes lugares. Solto na grade, ele também muda os outros.
+    pub fn add(
+        &mut self,
+        kind: Kind,
+        mut places: Vec<Place>,
+        dropped: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(place) = places.pop().filter(|_| !self.adding) else {
             return;
-        }
+        };
         self.adding = true;
         self.unadded = false;
-        let bottom = self
-            .tiles
-            .iter()
-            .flatten()
-            .map(|(tile, _)| tile.read(cx))
-            .map(|tile| tile.widget.y + tile.widget.h)
-            .max();
-        let (w, h) = NEW;
-        let widget = json!({ "type": kind, "y": bottom.unwrap_or(0), "w": w, "h": h });
+        let Place { x, y, w, h } = place;
+        let widget = json!({ "type": kind, "x": x, "y": y, "w": w, "h": h });
         let client = self.client.clone();
         let writing = cx.background_spawn(async move { client.add_widget(widget) });
         cx.spawn(async move |this, cx| {
@@ -56,7 +58,11 @@ impl Home {
                 this.adding = false;
                 match added {
                     Ok(widget) => {
-                        this.newest = Some(widget.id);
+                        if dropped {
+                            this.settle(&places, cx);
+                        } else {
+                            this.newest = Some(widget.id);
+                        }
                         this.load(cx);
                     }
                     Err(_) => this.unadded = true,
@@ -67,6 +73,14 @@ impl Home {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Quanto da direita da Home o painel tapa.
+    pub fn covered(&self) -> Pixels {
+        match self.mode {
+            Mode::Editing { picker: true } => PICKER,
+            _ => px(0.),
+        }
     }
 
     /// Fica por cima da grade, no centro do que o painel deixa à vista.
@@ -116,14 +130,26 @@ impl Home {
                     )
             }
         };
-        let covered = self.mode == (Mode::Editing { picker: true });
         div()
             .absolute()
             .bottom_6()
             .left_0()
-            .right(if covered { PICKER } else { px(0.) })
+            .right(self.covered())
             .flex()
-            .justify_center()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .when(self.unarranged, |this| {
+                let lost = alert("unarranged", copy::UNARRANGED, cx);
+                this.child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .rounded(RADIUS_MD)
+                        .bg(palette.card)
+                        .child(lost),
+                )
+            })
             .child(shell)
     }
 
@@ -149,6 +175,7 @@ impl Home {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.switch(Mode::Editing { picker: false }, cx);
             }));
+        let home = cx.entity();
         let kinds = OFFERED.map(|kind| {
             pressable(("add", kind as usize), copy::kind(kind), !self.adding, cx)
                 .w_full()
@@ -173,7 +200,26 @@ impl Home {
                         )
                         .child(note(copy::describe(kind)).line_height(px(16.))),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.add(kind, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let places = this.with_new(cx);
+                    this.add(kind, places, false, cx);
+                }))
+                .when(!self.adding, |this| {
+                    let home = home.clone();
+                    this.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, _| {
+                            this.pressed = event.position;
+                        }),
+                    )
+                    .on_drag(Held, move |_, _, _, cx| {
+                        home.update(cx, |home, cx| {
+                            let last = home.tiles.as_ref().map_or(0, Vec::len);
+                            home.grab(Grip::New(kind), last, home.pressed, cx);
+                        });
+                        cx.new(|_| Ghost(kind))
+                    })
+                })
         });
         div()
             .id("picker")
@@ -221,6 +267,15 @@ impl Home {
             .with_animation("slide", chrome_motion(), |this, shown| {
                 this.right(PICKER * (shown - 1.))
             })
+    }
+}
+
+/// O que acompanha o ponteiro do painel até a grade.
+struct Ghost(Kind);
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        miniature(self.0, cx).shadow_lg()
     }
 }
 

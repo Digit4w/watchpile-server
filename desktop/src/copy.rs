@@ -65,12 +65,15 @@ pub mod home {
     pub const EDIT: &str = "Edit layout";
     pub const DONE: &str = "Done";
     pub const ADD: &str = "Add widget";
-    pub const ADD_HINT: &str = "Click one to add it at the end of your home.";
+    pub const ADD_HINT: &str = "Drag one onto your home, or click to add it at the end.";
     pub const ADD_SOURCE: &str =
         "A widget with no pile shows your whole library. Pick a source after adding it.";
     pub const ADD_FAILED: &str = "Couldn't add the widget. Try again.";
     pub const CLOSE: &str = "Close";
 
+    pub const DRAG: &str = "Drag to reorder";
+    pub const RESIZE: &str = "Drag to resize";
+    pub const UNARRANGED: &str = "Couldn't save the layout. Your widgets are back where they were.";
     pub const CONFIGURE: &str = "Widget settings";
     pub const NAME: &str = "Name";
     pub const NAME_PLACEHOLDER: &str = "Optional";
