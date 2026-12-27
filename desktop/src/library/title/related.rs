@@ -2,11 +2,11 @@
 //! nome que o provedor dá ao vínculo, e depois as que ele acha parecidas.
 use super::catalog::{Catalog, Event};
 use super::parts::{body_width, narrow, section};
-use super::units::visible;
 use crate::copy::form::YEAR_UNKNOWN;
 use crate::copy::title as copy;
 use crate::library::entry::{caption, cover};
 use crate::library::fit::Grid;
+use crate::page_rows::{measure, on_screen, visible};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::pressable;
 use gpui_kit::*;
@@ -53,7 +53,7 @@ impl Catalog {
         let small = narrow(window);
         let grid = Grid::new(body_width(window).into(), small);
         let row = grid.card.height + px(grid.gap);
-        let screen = self.on_screen(window);
+        let screen = on_screen(&self.scroll, window);
         let near = self.related.iter().flat_map(|section| {
             let rows = section.titles.len().div_ceil(grid.columns);
             let rows = visible(section.top.get(), screen.clone(), row, rows);
@@ -85,7 +85,7 @@ impl Catalog {
                     .flex()
                     .flex_col()
                     .gap(px(grid.gap))
-                    .child(self.measure(&related.top, cx))
+                    .child(measure(&related.top, &self.scroll, cx.entity_id()))
                     .children(rows),
             )
         });

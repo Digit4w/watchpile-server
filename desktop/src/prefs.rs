@@ -38,6 +38,8 @@ impl ViewMode {
 pub struct Prefs {
     pub library_view: ViewMode,
     pub piles_view: ViewMode,
+    /// Dentro de uma pilha.
+    pub pile_view: ViewMode,
 }
 
 impl Prefs {

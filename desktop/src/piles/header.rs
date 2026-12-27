@@ -5,11 +5,12 @@ use crate::copy::{library, nav, pile_list as copy, piles};
 use crate::prefs::ViewMode;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{
-    LABELS_MAIN, alert, menu_row, menu_section, menu_separator, sort_and_view, top, view_modes,
+    LABELS_MAIN, alert, choose, menu_row, menu_section, menu_separator, sort_and_view, top,
+    view_modes,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::popover::{Popover, PopoverState};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -46,18 +47,6 @@ impl Naming {
     fn typed(&self, cx: &App) -> Option<String> {
         let name = self.name.read(cx).value().trim().to_owned();
         (!self.busy && !name.is_empty()).then_some(name)
-    }
-}
-
-/// Escolher fecha o menu.
-fn choose(
-    (screen, popover): (&Entity<Piles>, &Entity<PopoverState>),
-    apply: impl Fn(&mut Piles, &mut Context<Piles>) + 'static,
-) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    let (screen, popover) = (screen.clone(), popover.clone());
-    move |_, window, cx| {
-        popover.update(cx, |popover, cx| popover.dismiss(window, cx));
-        screen.update(cx, |this, cx| apply(this, cx));
     }
 }
 
@@ -209,20 +198,22 @@ impl Piles {
                     let this = screen.read(cx);
                     (this.sort, this.view)
                 };
-                let menu = (&screen, &popover);
                 div()
                     .child(menu_section(library::SORT_BY, cx))
                     .children(SORTS.map(|value| {
                         let label = copy::sort(value);
-                        menu_row(label, label, value == sort, cx)
-                            .on_click(choose(menu, move |this, cx| this.set_sort(value, cx)))
+                        menu_row(label, label, value == sort, cx).on_click(choose(
+                            &screen,
+                            &popover,
+                            move |this, cx| this.set_sort(value, cx),
+                        ))
                     }))
                     .child(menu_separator(cx))
                     .child(menu_section(library::VIEW_AS, cx))
                     .child(view_modes(
                         &ViewMode::PILES,
                         view,
-                        |value| choose(menu, move |this, cx| this.set_view(value, cx)),
+                        |value| choose(&screen, &popover, move |this, cx| this.set_view(value, cx)),
                         cx,
                     ))
             })

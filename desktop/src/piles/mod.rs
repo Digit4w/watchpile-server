@@ -2,6 +2,7 @@
 mod cover;
 mod form;
 mod header;
+pub mod page;
 mod tile;
 
 use crate::art::Covers;
@@ -26,8 +27,11 @@ use watchpile_server::api::{PileSort, PileWithDetails};
 
 const PADDING: f32 = 32.;
 
-/// A sessão caiu enquanto a tela estava aberta.
-pub struct SignedOut;
+pub enum Event {
+    /// A sessão caiu enquanto a tela estava aberta.
+    SignedOut,
+    Open(Box<PileWithDetails>),
+}
 
 pub struct Piles {
     client: Client,
@@ -49,7 +53,7 @@ pub struct Piles {
     _subscriptions: [Subscription; 3],
 }
 
-impl EventEmitter<SignedOut> for Piles {}
+impl EventEmitter<Event> for Piles {}
 
 impl Piles {
     pub fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -132,7 +136,7 @@ impl Piles {
                         this.piles = Some(piles);
                         this.total = Some(total);
                     }
-                    Err(Failure::Refused(401)) => cx.emit(SignedOut),
+                    Err(Failure::Refused(401)) => cx.emit(Event::SignedOut),
                     Err(_) => this.failed = true,
                 }
                 cx.notify();
@@ -192,6 +196,31 @@ impl Piles {
         })
         .detach();
         cx.notify();
+    }
+
+    fn find(&self, id: i64) -> Option<&PileWithDetails> {
+        let mut piles = self.piles.iter().flatten();
+        piles.find(|pile| pile.pile.id == id)
+    }
+
+    fn visit(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.menu = None;
+        if let Some(pile) = self.find(id) {
+            cx.emit(Event::Open(Box::new(pile.clone())));
+        }
+        cx.notify();
+    }
+
+    fn edit(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        cx.notify();
+        let (this, client) = (cx.weak_entity(), self.client.clone());
+        if let Some(pile) = self.find(id).cloned() {
+            let saved = move |pile, cx: &mut App| {
+                this.update(cx, |this, cx| this.keep(pile, cx)).ok();
+            };
+            form::open(client, pile, saved, window, cx);
+        }
     }
 
     /// Troca a pilha no lugar em que ela está: a ordem não se refaz.

@@ -7,6 +7,7 @@ use crate::theme::{ActivePalette as _, DISABLED, RADIUS_LG, RADIUS_MD, RADIUS_SM
 use gpui_kit::base::ObservedElement;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::popover::PopoverState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -175,6 +176,51 @@ pub fn menu_back(cx: &App) -> Pressable {
         .hover(|style| style.bg(palette.raised).text_color(palette.ink))
         .child(icon("icons/chevron-left.svg", 14., palette.muted))
         .child(BACK)
+}
+
+/// Um recorte e o valor que ele tem, que abre a sua lista no lugar da raiz do menu.
+pub fn menu_axis(
+    id: &'static str,
+    label: &'static str,
+    value: impl Into<SharedString>,
+    cx: &App,
+) -> Pressable {
+    let palette = cx.palette();
+    let value = value.into();
+    pressable(id, format!("{label}: {value}"), true, cx)
+        .w_full()
+        .h_9()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .text_size(px(14.))
+        .hover(|style| style.bg(palette.raised))
+        .child(div().flex_none().child(label))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_right()
+                .text_size(px(12.))
+                .text_color(palette.faint)
+                .child(value),
+        )
+        .child(icon("icons/chevron-right.svg", 12., palette.muted))
+}
+
+/// Escolher fecha o menu.
+pub fn choose<V: 'static>(
+    screen: &Entity<V>,
+    popover: &Entity<PopoverState>,
+    apply: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let (screen, popover) = (screen.clone(), popover.clone());
+    move |_, window, cx| {
+        popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+        screen.update(cx, |this, cx| apply(this, cx));
+    }
 }
 
 pub fn menu_section(label: &'static str, cx: &App) -> Div {

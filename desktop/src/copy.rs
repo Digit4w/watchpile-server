@@ -166,6 +166,7 @@ pub mod entry {
     pub const REFRESHING: &str = "Refreshing…";
     pub const REFRESH_UNAVAILABLE: &str = "No provider linked to refresh from";
     pub const REORDER: &str = "Reorder in this widget";
+    pub const LEAVE: &str = "Remove from pile";
     pub const REMOVE: &str = "Remove from library";
     pub const REMOVING: Question = Question {
         title: "Remove this work?",
@@ -554,6 +555,44 @@ pub mod pile_list {
             PileSort::Added => "Recently added",
             PileSort::Name => "Name A–Z",
             PileSort::Size => "Most titles",
+        }
+    }
+}
+
+/// A tela de uma pilha.
+pub mod pile {
+    use crate::piles::page::EntrySort;
+
+    pub const SEARCH: &str = "Search in this pile";
+    pub const EDIT: &str = "Edit";
+    pub const NO_TITLES: &str = "No titles";
+    pub const REMOVES_COMPLETED: &str = "Removes completed";
+    pub const MORE: &str = "More";
+    pub const LESS: &str = "Less";
+
+    pub const EMPTY: &str = "This pile is empty";
+    pub const EMPTY_BODY: &str = "Add titles from your library.";
+    pub const NO_MATCH: &str = "Nothing in this pile matches";
+    pub const NO_MATCH_BODY: &str = "It may still be in your library.";
+    pub const CLEAR: &str = "Clear search";
+    pub const GONE: &str = "This pile doesn't exist";
+    pub const GONE_BODY: &str = "It may have been deleted. Your other piles are still here.";
+    pub const TO_PILES: &str = "Back to piles";
+
+    pub fn updated(when: &str) -> String {
+        format!("Updated {when}")
+    }
+
+    pub fn clear_type(plural: &str) -> String {
+        format!("{plural}: clear filter")
+    }
+
+    pub const fn sort(sort: EntrySort) -> &'static str {
+        match sort {
+            EntrySort::Manual => "Manual",
+            EntrySort::Title => "Title",
+            EntrySort::Added => "Recently added",
+            EntrySort::Rating => "Rating",
         }
     }
 }

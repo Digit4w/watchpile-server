@@ -209,8 +209,9 @@ impl Home {
                 cx.emit(Event::Removed(*id));
             }
             shelf::Event::Piled | shelf::Event::Stale => self.each(cx, Tile::load),
-            // A ordem é só daquele widget, e é ele quem a grava.
-            shelf::Event::Placed { .. } => {}
+            // A ordem é só daquele widget, e é ele quem a grava. E um widget não
+            // oferece tirar da pilha.
+            shelf::Event::Placed { .. } | shelf::Event::Left(_) => {}
         }
     }
 
