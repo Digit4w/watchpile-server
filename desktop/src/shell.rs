@@ -2,7 +2,8 @@
 use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{account, app, nav};
-use crate::library::{self, Library, Title, title};
+use crate::library::title::{self, Found, Title, found};
+use crate::library::{self, Library};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::pressable;
 use gpui_kit::component::Icon;
@@ -10,7 +11,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use watchpile_server::api::{Entry, MediaType, User};
+use watchpile_server::api::{Entry, MediaType, Relation, User};
 
 pub const SIDEBAR: Pixels = px(240.);
 
@@ -20,10 +21,32 @@ pub struct Shell {
     client: Client,
     user: User,
     library: Entity<Library>,
-    /// A obra aberta por cima da biblioteca, que guarda o lugar da lista.
-    title: Option<Entity<Title>>,
-    _title: Option<Subscription>,
+    /// As obras abertas por cima da biblioteca, que guarda o lugar da lista. De uma se
+    /// passa a outra, e cada uma volta para a de trás.
+    pages: Vec<(Page, Subscription)>,
+    types: Vec<MediaType>,
     _library: Subscription,
+}
+
+enum Page {
+    Title(Entity<Title>),
+    Found(Entity<Found>),
+}
+
+impl Page {
+    fn rest(&self, cx: &mut App) {
+        match self {
+            Self::Title(title) => title.update(cx, |title, cx| title.rest(cx)),
+            Self::Found(found) => found.update(cx, |found, cx| found.rest(cx)),
+        }
+    }
+
+    fn resume(&self, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Title(title) => title.update(cx, |title, cx| title.resume(window, cx)),
+            Self::Found(found) => found.update(cx, |found, cx| found.resume(cx)),
+        }
+    }
 }
 
 impl EventEmitter<LoggedOut> for Shell {}
@@ -35,44 +58,80 @@ impl Shell {
             cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
                 library::Event::SignedOut => cx.emit(LoggedOut),
                 library::Event::Open(entry, types) => {
-                    this.visit(entry.as_ref().clone(), types.clone(), window, cx);
+                    this.types = types.clone();
+                    this.visit(entry.as_ref().clone(), window, cx);
                 }
             });
         Self {
             client,
             user,
             library,
-            title: None,
-            _title: None,
+            pages: Vec::new(),
+            types: Vec::new(),
             _library: listening,
         }
     }
 
-    fn visit(
-        &mut self,
-        entry: Entry,
-        types: Vec<MediaType>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let client = self.client.clone();
+    fn visit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        let (client, types) = (self.client.clone(), self.types.clone());
         let title = cx.new(|cx| Title::new(client, entry, types, window, cx));
-        let listening = cx.subscribe(&title, |this, _, event, cx| {
+        let listening = cx.subscribe_in(&title, window, |this, _, event, window, cx| {
             this.library.update(cx, |library, cx| match event {
                 title::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
                 title::Event::Cover(id) => library.forget_cover(*id, cx),
                 title::Event::Removed(id) => library.forget(*id, cx),
-                title::Event::Closed | title::Event::SignedOut => {}
+                _ => {}
             });
             match event {
-                title::Event::Closed => this.title = None,
+                title::Event::Closed => this.back(window, cx),
+                title::Event::Home => {
+                    this.pages.clear();
+                }
+                title::Event::Related(title) => this.look(title.as_ref().clone(), window, cx),
                 title::Event::SignedOut => cx.emit(LoggedOut),
                 _ => {}
             }
             cx.notify();
         });
-        self.title = Some(title);
-        self._title = Some(listening);
+        self.push(Page::Title(title), listening, cx);
+    }
+
+    fn look(&mut self, title: Relation, window: &mut Window, cx: &mut Context<Self>) {
+        let (client, types) = (self.client.clone(), self.types.clone());
+        let found = cx.new(|cx| Found::new(client, title, types, cx));
+        let listening = cx.subscribe_in(&found, window, |this, _, event, window, cx| match event {
+            found::Event::Closed => this.back(window, cx),
+            found::Event::Added(entry) => {
+                this.library.update(cx, |library, cx| library.added(cx));
+                this.close(cx);
+                this.visit(entry.as_ref().clone(), window, cx);
+            }
+            found::Event::Owned(entry) => this.visit(entry.as_ref().clone(), window, cx),
+            found::Event::Related(title) => this.look(title.as_ref().clone(), window, cx),
+            found::Event::SignedOut => cx.emit(LoggedOut),
+        });
+        self.push(Page::Found(found), listening, cx);
+    }
+
+    fn push(&mut self, page: Page, listening: Subscription, cx: &mut Context<Self>) {
+        if let Some((covered, _)) = self.pages.last() {
+            covered.rest(cx);
+        }
+        self.pages.push((page, listening));
+        cx.notify();
+    }
+
+    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close(cx);
+        if let Some((page, _)) = self.pages.last() {
+            page.resume(window, cx);
+        }
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if let Some((page, _)) = self.pages.pop() {
+            page.rest(cx);
+        }
         cx.notify();
     }
 
@@ -192,8 +251,15 @@ impl Shell {
                     .child(icon("library.svg", 18., palette.surface))
                     .child(nav::LIBRARY)
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(title) = &this.title {
-                            title.update(cx, |title, cx| title.leave(cx));
+                        // As de trás já se gravaram quando saíram da frente.
+                        let covered = this.pages.len().saturating_sub(1);
+                        this.pages.drain(..covered);
+                        match this.pages.first() {
+                            Some((Page::Title(title), _)) => {
+                                title.update(cx, |title, cx| title.leave(cx));
+                            }
+                            Some((Page::Found(_), _)) => this.close(cx),
+                            None => {}
                         }
                     })),
             )
@@ -214,9 +280,15 @@ impl Render for Shell {
             .size_full()
             .flex()
             .child(self.sidebar(cx))
-            .child(div().flex_1().min_w_0().map(|this| match &self.title {
-                Some(title) => this.child(title.clone()),
-                None => this.child(self.library.clone()),
-            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .map(|this| match self.pages.last() {
+                        Some((Page::Title(title), _)) => this.child(title.clone()),
+                        Some((Page::Found(found), _)) => this.child(found.clone()),
+                        None => this.child(self.library.clone()),
+                    }),
+            )
     }
 }

@@ -154,7 +154,7 @@ impl Work {
 }
 
 /// Outra obra do MESMO catálogo. O tipo faz parte do endereço dela.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Relation {
     pub kind: Option<String>,

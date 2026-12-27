@@ -9,7 +9,8 @@ pub use crate::{
         piles::Pile,
         preferences::Visibility,
         providers::{
-            detail::Reason,
+            detail::{Reason, Relation},
+            fields::encode,
             units::{Group, Unit},
         },
         setup,

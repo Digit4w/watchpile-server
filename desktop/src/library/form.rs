@@ -1,11 +1,11 @@
 //! A folha que acrescenta uma obra digitada, ou conserta o que se digitou.
 use super::Library;
-use super::entry::{STATUSES, type_icon};
+use super::entry::{STATUSES, cover, type_icon};
 use super::piles::PilePicker;
 use crate::assets::icon;
 use crate::client::Client;
-use crate::copy::{entry, form as copy, library, piles};
-use crate::theme::ActivePalette as _;
+use crate::copy::{entry, form as copy, library, piles, title};
+use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::{Pressable, chip, chip_tint};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
@@ -14,6 +14,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::json;
+use std::sync::Arc;
 use std::time::Duration;
 use watchpile_server::api::{Entry, MediaType, Status};
 
@@ -23,12 +24,27 @@ pub enum Subject {
     New {
         status: Status,
         piles: Entity<PilePicker>,
+        /// A obra do provedor. `None` é a que se digita inteira.
+        picked: Option<Box<Picked>>,
     },
     Existing {
         entry: Box<Entry>,
         /// De quem veio o tipo, quando já se sabe.
         provider: Option<String>,
     },
+}
+
+/// O que veio do provedor. Só o título e o total se editam: o resto é procedência.
+pub struct Picked {
+    pub provider: String,
+    pub provider_name: String,
+    pub external_id: String,
+    pub media_type: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub synopsis: Option<String>,
+    pub total: Option<i64>,
+    pub image: Option<Arc<RenderImage>>,
 }
 
 pub struct EntryForm {
@@ -73,6 +89,14 @@ impl EntryForm {
         cx: &mut Context<Self>,
     ) -> Self {
         let (media_type, title, total) = match &subject {
+            Subject::New {
+                picked: Some(picked),
+                ..
+            } => (
+                Some(picked.media_type.clone()),
+                picked.title.clone(),
+                picked.total,
+            ),
             Subject::New { .. } => (types.first().map(|info| info.slug.clone()), "".into(), None),
             Subject::Existing { entry, .. } => (
                 Some(entry.media_type.clone()),
@@ -141,6 +165,13 @@ impl EntryForm {
         }
     }
 
+    fn picked(&self) -> Option<&Picked> {
+        match &self.subject {
+            Subject::New { picked, .. } => picked.as_deref(),
+            Subject::Existing { .. } => None,
+        }
+    }
+
     fn info(&self) -> Option<&MediaType> {
         let slug = self.media_type.as_ref()?;
         self.types.iter().find(|info| info.slug == *slug)
@@ -160,9 +191,19 @@ impl EntryForm {
         }
         let mut body = json!({ "mediaType": media_type, "title": title, "total": total });
         match &self.subject {
-            Subject::New { status, piles } => {
+            Subject::New {
+                status,
+                piles,
+                picked,
+            } => {
                 body["status"] = json!(status);
                 body["pileIds"] = json!(piles.read(cx).picked());
+                if let Some(picked) = picked {
+                    body["source"] = json!({
+                        "provider": picked.provider,
+                        "externalId": picked.external_id,
+                    });
+                }
             }
             Subject::Existing { entry, .. } => {
                 let same = title == entry.title
@@ -252,10 +293,10 @@ impl EntryForm {
     }
 
     fn media_types(&self, cx: &mut Context<Self>) -> Div {
-        if self.linked().is_some() {
-            let provider = match &self.subject {
-                Subject::Existing { provider, .. } => provider.as_deref(),
-                Subject::New { .. } => None,
+        if self.linked().is_some() || self.picked().is_some() {
+            let reason = match &self.subject {
+                Subject::Existing { provider, .. } => provider.as_deref().map(copy::type_locked),
+                Subject::New { .. } => Some(copy::TYPE_FROM_PROVIDER.to_owned()),
             };
             return div()
                 .flex()
@@ -263,8 +304,7 @@ impl EntryForm {
                     // Sem clique: é procedência, e não escolha.
                     self.type_chip(info, true, cx).cursor_default()
                 }))
-                .children(provider.map(|provider| {
-                    let reason = copy::type_locked(provider);
+                .children(reason.map(|reason| {
                     hint(reason.clone(), cx)
                         .id("type-locked")
                         .role(Role::Label)
@@ -290,6 +330,41 @@ impl EntryForm {
             .collect();
         div().flex().flex_wrap().gap_1p5().children(chips)
     }
+}
+
+/// Que obra é esta: a capa, o nome, o ano e de quem ela veio.
+fn provenance(picked: &Picked, cx: &App) -> Div {
+    let palette = cx.palette();
+    let year = picked.year.map(|year| year.to_string());
+    div()
+        .flex()
+        .gap_3()
+        .child(cover(
+            &picked.title,
+            picked.image.clone(),
+            size(px(64.), px(96.)),
+            RADIUS_MD,
+            20.,
+            cx,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(16.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.ink)
+                        .child(picked.title.clone()),
+                )
+                .child(hint(year.unwrap_or(copy::YEAR_UNKNOWN.to_owned()), cx))
+                .child(hint(title::from(&picked.provider_name), cx)),
+        )
 }
 
 fn option(
@@ -340,19 +415,35 @@ impl Render for EntryForm {
             .flex_col()
             .gap_5()
             .pb_4()
-            .child(
-                div()
+            .child(match self.picked() {
+                Some(picked) => div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(provenance(picked, cx))
+                    .children(picked.synopsis.clone().map(|text| {
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(19.))
+                            .text_color(palette.muted)
+                            .line_clamp(3)
+                            .text_ellipsis()
+                            .child(text)
+                    })),
+                None => div()
                     .text_size(px(14.))
                     .text_color(palette.muted)
                     .child(self.words().body),
-            )
+            })
             .child(field(library::MEDIA_TYPE, cx).child(self.media_types(cx)))
             .child(
-                field(copy::TITLE, cx).child(
-                    Input::new(&self.title)
-                        .id("entry-title")
-                        .aria_label(copy::TITLE),
-                ),
+                field(copy::TITLE, cx)
+                    .child(
+                        Input::new(&self.title)
+                            .id("entry-title")
+                            .aria_label(copy::TITLE),
+                    )
+                    .children(self.picked().map(|_| hint(copy::TITLE_HINT, cx))),
             )
             .when_some(status, |this, current| {
                 let options = STATUSES.map(|status| {
@@ -442,16 +533,21 @@ pub fn open<V: 'static>(
 }
 
 impl Library {
+    /// A lista ganhou um item, então a ordem se refaz.
+    pub fn added(&mut self, cx: &mut Context<Self>) {
+        self.reload(Duration::ZERO, cx);
+    }
+
     pub fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let types = self.offered(None).cloned().collect();
         let subject = Subject::New {
             status: Status::Watching,
             piles: cx.new(|cx| PilePicker::field(self.client.clone(), None, window, cx)),
+            picked: None,
         };
         let client = self.client.clone();
         open(client, subject, types, window, cx, |this, _, _, cx| {
-            // A lista ganhou um item, então a ordem se refaz.
-            this.reload(Duration::ZERO, cx);
+            this.added(cx);
         });
     }
 

@@ -118,6 +118,9 @@ pub mod form {
     };
     pub const TITLE: &str = "Title";
     pub const TITLE_PLACEHOLDER: &str = "Frieren: Beyond Journey's End";
+    pub const TYPE_FROM_PROVIDER: &str = "Set by where it came from.";
+    pub const TITLE_HINT: &str = "Rename it if you track it under another name.";
+    pub const YEAR_UNKNOWN: &str = "Year unknown";
     pub const TOTAL_HINT: &str = "Leave it empty if it is still running.";
 
     pub fn total(unit: Option<&str>) -> String {
@@ -162,6 +165,51 @@ pub mod title {
     pub const GONE_BODY: &str =
         "It may have been deleted from another tab. The rest of your library is still here.";
     pub const TO_LIBRARY: &str = "Back to library";
+    /// O nome de um grupo de obras ligadas que o provedor não nomeou.
+    pub const RELATED: &str = "Related";
+    pub const MORE_LIKE_THIS: &str = "More like this";
+
+    /// A obra do provedor, que ainda não é da pessoa.
+    pub mod found {
+        use watchpile_server::api::Reason;
+
+        pub const ADD: &str = "Add to library";
+        pub const ADD_HINT: &str = "It goes into your library, and into any piles you pick.";
+        pub const OWNED: &str = "View in your library";
+        pub const OWNED_HINT: &str =
+            "Progress, status and piles live there — this page is the source’s.";
+        pub const OWNED_SCORE_HINT: &str = "Set it in your library.";
+        pub const NOT_THERE: (&str, &str) = (
+            "The provider doesn't have this title",
+            "The link may be old, or the title may have been removed from the provider's catalogue.",
+        );
+        pub const BROKEN: (&str, &str) = (
+            "This page couldn't load",
+            "Try again — if it keeps happening, the log has the details.",
+        );
+
+        pub fn unavailable(reason: Reason) -> (&'static str, &'static str) {
+            match reason {
+                Reason::NotConfigured => (
+                    "This provider needs a key",
+                    "An admin has to connect it before this page can show anything.",
+                ),
+                Reason::RateLimited => (
+                    "Too many requests just now",
+                    "The provider is limiting us. It usually clears in a minute.",
+                ),
+                Reason::ProviderError => (
+                    "The provider answered with an error",
+                    "Nothing is wrong on this server. Try again in a moment.",
+                ),
+                Reason::Unreachable => (
+                    "Couldn't reach the provider",
+                    "Check this server’s connection, then try again.",
+                ),
+                Reason::NotFound => NOT_THERE,
+            }
+        }
+    }
 
     pub mod units {
         pub const FAILED: &str = "Couldn't load the list.";

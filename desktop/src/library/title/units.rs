@@ -1,12 +1,10 @@
 //! As partes de uma obra: as temporadas e os episódios, com os nomes que o provedor
 //! dá. Marcar uma parte é mover o contador até ela.
-use super::Title;
-use super::view::section;
+use super::catalog::{Catalog, Event};
+use super::parts::{narrow, section};
 use crate::assets::icon;
 use crate::copy::title::units as copy;
-use crate::library::PADDING;
 use crate::library::entry::cover;
-use crate::shell::SIDEBAR;
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
 use crate::widgets::pressable;
 use gpui_kit::component::skeleton::Skeleton;
@@ -18,10 +16,9 @@ use std::rc::Rc;
 use watchpile_server::api::{Group, Unit};
 
 const GROUP: Size<Pixels> = size(px(112.5), px(150.));
-/// Numa janela estreita o quadro do episódio encolhe, para o título caber.
+/// Na página estreita o quadro do episódio encolhe, para o título caber.
 const STILL: Size<Pixels> = size(px(160.), px(90.));
 const SMALL_STILL: Size<Pixels> = size(px(96.), px(54.));
-const ROOMY: Pixels = px(480.);
 /// O respiro da linha, em cima e embaixo do quadro.
 const ROW_PADDING: Pixels = px(8.);
 
@@ -53,19 +50,19 @@ pub fn first(groups: &[Group]) -> Option<i64> {
 
 /// As linhas que aparecem. A lista rola com a página, e uma temporada de mil
 /// episódios não pode desenhar e baixar todos.
-fn visible(top: Pixels, view: Range<Pixels>, row: Pixels, count: usize) -> Range<usize> {
+pub(super) fn visible(top: Pixels, view: Range<Pixels>, row: Pixels, count: usize) -> Range<usize> {
     let row = f32::from(row);
     let above = (f32::from(view.start - top) / row).floor().max(0.) as usize;
     let below = (f32::from(view.end - top) / row).ceil().max(0.) as usize;
     above.min(count)..below.min(count)
 }
 
-impl Title {
+impl Catalog {
     pub(super) fn load_units(&mut self, group: Option<i64>, cx: &mut Context<Self>) {
         self.group = group;
         self.units = Units::Loading;
-        let (client, id) = (self.client.clone(), self.entry.id);
-        let asking = cx.background_spawn(async move { client.units(id, group) });
+        let (client, source) = (self.client.clone(), self.source.clone());
+        let asking = cx.background_spawn(async move { client.units(&source, group) });
         self.units_task = cx.spawn(async move |this, cx| {
             let answer = asking.await;
             this.update(cx, |this, cx| {
@@ -89,9 +86,11 @@ impl Title {
         let on = self.group == Some(number);
         let total = group.count.filter(|count| *count > 0);
         // Sem saber onde o grupo começa, não há o que dizer dele.
+        let progress = self.mine.as_ref().map(|mine| mine.progress);
         let seen = total
             .zip(before)
-            .map(|(total, before)| ((self.entry.progress - before).clamp(0, total), total));
+            .zip(progress)
+            .map(|((total, before), progress)| ((progress - before).clamp(0, total), total));
         let image = self.group_art.read(cx).image(number);
         div()
             .w(GROUP.width)
@@ -173,8 +172,10 @@ impl Title {
             covers.hold(art, GROUP, window, cx);
         });
         let watched = self
-            .total()
-            .map(|total| copy::watched(self.entry.progress, total));
+            .mine
+            .as_ref()
+            .zip(self.total())
+            .map(|(mine, total)| copy::watched(mine.progress, total));
         let cards: Vec<_> = groups
             .iter()
             .map(|group| self.group_card(group, offset(groups, group.number), cx))
@@ -203,7 +204,7 @@ impl Title {
             .iter()
             .find(|group| Some(group.number) == self.group)
             .map(|group| group.name.clone());
-        let unit = || self.info()?.resolved.progress_unit.clone();
+        let unit = || self.info.as_ref()?.resolved.progress_unit.clone();
         let section = section(current.or_else(unit).unwrap_or_default(), None, cx);
         // A lista sem grupos já é a sequência inteira.
         let before = self
@@ -211,11 +212,7 @@ impl Title {
             .map_or(Some(0), |number| offset(groups, number))
             .filter(|_| self.counts());
 
-        let width = window.viewport_size().width
-            - SIDEBAR
-            - px(PADDING * 2. + 32.)
-            - super::view::COVER.width;
-        let still = if width < ROOMY { SMALL_STILL } else { STILL };
+        let still = if narrow(window) { SMALL_STILL } else { STILL };
         let row = still.height + ROW_PADDING * 2.;
         let palette = cx.palette();
         Some(match &self.units {
@@ -238,9 +235,12 @@ impl Title {
                     .test_support(),
             ),
             Units::Ready(units) => {
-                let start = -self.scroll.offset().y;
-                let view = start..start + window.viewport_size().height;
-                let shown = visible(self.units_top.get(), view, row, units.len());
+                let shown = visible(
+                    self.units_top.get(),
+                    self.on_screen(window),
+                    row,
+                    units.len(),
+                );
                 self.unit_art.update(cx, |covers, cx| {
                     let art = units[shown.clone()]
                         .iter()
@@ -263,22 +263,32 @@ impl Title {
                         .mx(px(-8.))
                         .max_w(px(896.))
                         .h(row * units.len() as f32)
-                        .child(self.measure(cx))
+                        .child(self.measure(&self.units_top, cx))
                         .children(rows),
                 )
             }
         })
     }
 
-    /// Guarda a que altura da página a lista começa, para saber o que aparece dela.
-    fn measure(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (top, scroll): (Rc<Cell<Pixels>>, _) = (self.units_top.clone(), self.scroll.clone());
-        let title = cx.entity_id();
+    /// O pedaço da página que está na janela.
+    pub(super) fn on_screen(&self, window: &Window) -> Range<Pixels> {
+        let start = -self.scroll.offset().y;
+        start..start + window.viewport_size().height
+    }
+
+    /// Guarda a que altura da página uma lista começa, para saber o que aparece dela.
+    pub(super) fn measure(
+        &self,
+        top: &Rc<Cell<Pixels>>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (top, scroll) = (top.clone(), self.scroll.clone());
+        let catalog = cx.entity_id();
         canvas(
             move |bounds, window, _| {
                 let now = bounds.top() - scroll.bounds().top() - scroll.offset().y;
                 if (top.replace(now) - now).abs() > px(1.) {
-                    window.on_next_frame(move |_, cx| cx.notify(title));
+                    window.on_next_frame(move |_, cx| cx.notify(catalog));
                 }
             },
             |_, _, _, _| {},
@@ -308,9 +318,9 @@ impl Title {
             None => (crate::copy::title::NO_SYNOPSIS.to_owned(), true),
         };
         let image = self.unit_art.read(cx).image(number);
-        let mark = before.map(|before| {
-            let place = before + number;
-            let seen = self.entry.progress >= place;
+        let mark = before.zip(self.mine.as_ref()).map(|(before, mine)| {
+            let (place, progress) = (before + number, mine.progress);
+            let seen = progress >= place;
             pressable(("mark", number as usize), copy::mark(number), true, cx)
                 .aria_toggled(seen.into())
                 .size_8()
@@ -332,10 +342,9 @@ impl Title {
                         .hover(|style| style.bg(palette.line))
                         .child(icon("icons/plus.svg", 14., palette.muted))
                 })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let delta = place - this.entry.progress;
-                    if delta != 0 {
-                        this.advance(delta, window, cx);
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    if place != progress {
+                        cx.emit(Event::Advance(place - progress));
                     }
                 }))
         });

@@ -775,3 +775,103 @@ fn marks_episodes_season_by_season(cx: &mut TestAppContext) {
     });
     backend.close().unwrap();
 }
+
+#[gpui_kit::test]
+fn goes_from_a_title_to_the_ones_like_it(cx: &mut TestAppContext) {
+    let dir = TempDir::new("related");
+    let (backend, client) = signed_in(&dir, cx);
+    fake_tmdb(&dir, |path| {
+        let show = |id: i64, name: &str, like: &[(i64, &str)]| {
+            let like: Vec<_> = like
+                .iter()
+                .map(|(id, name)| json!({ "id": id, "name": name }))
+                .collect();
+            Some(json!({
+                "id": id,
+                "name": name,
+                "number_of_episodes": 24,
+                "recommendations": { "results": like },
+            }))
+        };
+        match path {
+            "/tv/7" => show(7, "The Show", &[(8, "Another Show"), (9, "A Lost Show")]),
+            "/tv/8" => show(8, "Another Show", &[]),
+            _ => None,
+        }
+    });
+    let id = client
+        .add_entry(json!({
+            "mediaType": "tv",
+            "title": "The Show",
+            "source": { "provider": "tmdb", "externalId": "7" },
+        }))
+        .unwrap()
+        .id;
+    let window = open_at(size(px(1280.), px(1600.)), &backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let heading = |window: &Window| window.find("title-name").label().unwrap().to_owned();
+    update(window, cx, |window, cx| {
+        window.click(("open", id as usize), cx)
+    });
+    update(window, cx, |window, cx| {
+        window.click(("related", 1usize), cx)
+    });
+    // O que o provedor não tem não oferece adicionar, nem tentar de novo.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("title-name").is_none());
+        assert!(window.try_find("retry").is_none());
+        window.click("back", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(heading(window), "The Show");
+        window.click(("related", 0usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(heading(window), "Another Show");
+        assert!(window.try_find("open-owned").is_none());
+        window.click("add-title", cx);
+    });
+    update(window, cx, |window, cx| window.click("save-entry", cx));
+    // A página da biblioteca toma o lugar da do provedor.
+    update(window, cx, |window, cx| {
+        assert_eq!(heading(window), "Another Show");
+        assert!(window.try_find("status").is_some());
+        window.click("back", cx);
+    });
+    let added = client
+        .entries(&Filters::default(), Sort::default())
+        .unwrap();
+    let added = added.iter().find(|entry| entry.id != id).unwrap();
+    assert_eq!((added.total, &*added.media_type), (Some(24), "tv"));
+    assert!(added.art.is_some());
+
+    update(window, cx, |window, cx| {
+        assert_eq!(heading(window), "The Show");
+        window.click(("related", 0usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("add-title").is_none());
+        window.click("open-owned", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("status").is_some());
+        window.click("nav-library", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("title-name").is_none());
+        assert!(window.try_find(("open", added.id as usize)).is_some());
+    });
+
+    // A obra sai da biblioteca por outro lado: de volta à página do provedor, ela
+    // oferece adicionar de novo.
+    for step in [("open", id as usize), ("related", 0)] {
+        update(window, cx, |window, cx| window.click(step, cx));
+    }
+    update(window, cx, |window, cx| window.click("open-owned", cx));
+    client.remove(added.id).unwrap();
+    update(window, cx, |window, cx| window.click("back", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find("open-owned").is_none());
+        assert!(window.try_find("add-title").is_some());
+    });
+}

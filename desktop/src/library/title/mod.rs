@@ -1,5 +1,9 @@
 //! `/library/:id`: uma obra da biblioteca. O que é da pessoa vem do banco e já está
 //! na tela quando ela abre. O que é do provedor chega depois.
+mod catalog;
+pub mod found;
+mod parts;
+mod related;
 mod units;
 mod view;
 
@@ -7,15 +11,14 @@ use super::actions::{Pick, progress_delta};
 use super::form::{self, Subject};
 use super::piles::PilePicker;
 use crate::art::Covers;
-use crate::client::{Client, Failure, Result};
+use crate::client::{Client, Failure, Result, Source};
 use crate::copy::title as copy;
+use catalog::{Catalog, Mine};
+pub use found::Found;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
-use std::cell::Cell;
-use std::rc::Rc;
 use std::time::Duration;
-use units::Units;
-use watchpile_server::api::{Details, Entry, History, MediaType, Status};
+use watchpile_server::api::{Entry, History, MediaType, Relation, Status};
 
 /// Quanto a nota espera depois da última tecla antes de se gravar.
 const NOTES_AFTER: Duration = Duration::from_millis(600);
@@ -28,10 +31,14 @@ const MINUTES: usize = 3;
 /// O que a biblioteca, que continua aberta atrás, precisa saber.
 pub enum Event {
     Closed,
+    /// Direto para a lista, sem passar pelas páginas de trás.
+    Home,
     Changed(Box<Entry>),
     /// O provedor mandou outra capa.
     Cover(i64),
     Removed(i64),
+    /// Outra obra do catálogo de onde esta veio.
+    Related(Box<Relation>),
     SignedOut,
 }
 
@@ -59,18 +66,9 @@ pub struct Title {
     touched: bool,
     /// Quantas escritas ainda não voltaram.
     writing: usize,
-    details: Option<Details>,
-    /// O provedor ainda não respondeu.
-    waiting: bool,
+    catalog: Entity<Catalog>,
     history: Option<History>,
     covers: Entity<Covers>,
-    /// A temporada aberta. `None` na obra que não se divide.
-    group: Option<i64>,
-    units: Units,
-    units_task: Task<()>,
-    units_top: Rc<Cell<Pixels>>,
-    group_art: Entity<Covers>,
-    unit_art: Entity<Covers>,
     piles: Entity<PilePicker>,
     progress: Entity<InputState>,
     rating: Entity<InputState>,
@@ -98,8 +96,14 @@ impl Title {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let [covers, group_art, unit_art] =
-            [(); 3].map(|()| cx.new(|_| Covers::new(client.clone())));
+        let covers = cx.new(|_| Covers::new(client.clone()));
+        let scroll = ScrollHandle::new();
+        let catalog = cx.new(|cx| {
+            let slug = &entry.media_type;
+            let info = types.iter().find(|info| info.slug == *slug).cloned();
+            let source = Source::Entry(entry.id);
+            Catalog::new(client.clone(), source, info, scroll.clone(), cx)
+        });
         let piles = cx.new(|cx| PilePicker::field(client.clone(), Some(entry.id), window, cx));
         let digits = |cx: &mut Context<Self>, window: &mut Window, hint: &'static str| {
             cx.new(|cx| {
@@ -125,8 +129,12 @@ impl Title {
         });
         let mut subscriptions = vec![
             cx.observe(&covers, |_, _, cx| cx.notify()),
-            cx.observe(&group_art, |_, _, cx| cx.notify()),
-            cx.observe(&unit_art, |_, _, cx| cx.notify()),
+            cx.observe(&catalog, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&catalog, window, |this, _, event, window, cx| match event {
+                catalog::Event::Advance(delta) => this.advance(*delta, window, cx),
+                catalog::Event::Open(title) => cx.emit(Event::Related(title.clone())),
+                catalog::Event::SignedOut => cx.emit(Event::SignedOut),
+            }),
             cx.subscribe_in(&notes, window, |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.note_later(window, cx);
@@ -153,21 +161,14 @@ impl Title {
         let mut this = Self {
             client,
             noting: entry.notes.is_some(),
-            waiting: entry.art.is_some(),
             entry,
             types,
             gone: false,
             touched: false,
             writing: 0,
-            details: None,
             history: None,
             covers,
-            group: None,
-            units: Units::Loading,
-            units_task: Task::ready(()),
-            units_top: Rc::default(),
-            group_art,
-            unit_art,
+            catalog,
             piles,
             progress,
             rating,
@@ -180,9 +181,10 @@ impl Title {
             menu_piles: None,
             refreshing: false,
             removing: false,
-            scroll: ScrollHandle::new(),
+            scroll,
             _subscriptions: subscriptions,
         };
+        this.share(cx);
         this.fill(PROGRESS..=MINUTES, window, cx);
         this.load(window, cx);
         this.load_details(cx);
@@ -194,14 +196,22 @@ impl Title {
         self.types.iter().find(|info| info.slug == *slug)
     }
 
-    /// O total que se mostra: o da pessoa, ou o que o provedor diz.
-    fn total(&self) -> Option<i64> {
-        let theirs = || self.details.as_ref().and_then(|details| details.total);
-        self.entry.total.or_else(theirs)
+    fn total(&self, cx: &App) -> Option<i64> {
+        self.catalog.read(cx).total()
     }
 
-    fn counts(&self) -> bool {
-        self.info().is_some_and(|info| info.counts_progress) && self.total() != Some(1)
+    fn counts(&self, cx: &App) -> bool {
+        self.catalog.read(cx).counts()
+    }
+
+    /// O catálogo mostra nos episódios até onde a pessoa foi.
+    fn share(&self, cx: &mut Context<Self>) {
+        let mine = Mine {
+            progress: self.entry.progress,
+            total: self.entry.total,
+        };
+        self.catalog
+            .update(cx, |catalog, _| catalog.mine = Some(mine));
     }
 
     /// Volta a mostrar o que a obra tem, só nestes campos: nos outros a pessoa pode
@@ -260,6 +270,7 @@ impl Title {
 
     fn set(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.entry, entry);
+        self.share(cx);
         let (before, now) = (shown(&before), shown(&self.entry));
         let changed = (0..now.len()).filter(|field| before[*field] != now[*field]);
         self.fill(changed, window, cx);
@@ -283,38 +294,10 @@ impl Title {
     }
 
     /// Obra sem vínculo não tem o que perguntar a ninguém.
-    fn load_details(&mut self, cx: &mut Context<Self>) {
-        if self.entry.art.is_none() {
-            return;
+    fn load_details(&self, cx: &mut Context<Self>) {
+        if self.entry.art.is_some() {
+            self.catalog.update(cx, |catalog, cx| catalog.load(cx));
         }
-        let (client, id) = (self.client.clone(), self.entry.id);
-        let asking = cx.background_spawn(async move { client.details(id) });
-        cx.spawn(async move |this, cx| {
-            let details = asking.await;
-            this.update(cx, |this, cx| {
-                this.waiting = false;
-                match details {
-                    Ok(details) => {
-                        if details.has_units {
-                            // Relida, a obra continua na temporada que estava aberta.
-                            let groups = &details.unit_groups;
-                            let open = groups.iter().any(|group| Some(group.number) == this.group);
-                            let group = if open {
-                                this.group
-                            } else {
-                                units::first(groups)
-                            };
-                            this.load_units(group, cx);
-                        }
-                        this.details = Some(details);
-                    }
-                    Err(failure) => Self::failed(&failure, cx),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn failed(failure: &Failure, cx: &mut Context<Self>) {
@@ -375,7 +358,7 @@ impl Title {
 
     fn commit_progress(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.progress.read(cx).value();
-        match progress_delta(&typed, self.entry.progress, self.total()) {
+        match progress_delta(&typed, self.entry.progress, self.total(cx)) {
             Some(delta) => self.advance(delta, window, cx),
             None => self.fill([PROGRESS], window, cx),
         }
@@ -478,7 +461,19 @@ impl Title {
         .detach();
     }
 
-    /// Quem sai logo depois de escrever não perde a nota.
+    /// A página saiu da frente. Quem sai logo depois de escrever não perde a nota.
+    pub fn rest(&mut self, cx: &mut Context<Self>) {
+        self.notes_task = Task::ready(());
+        self.save_notes(cx);
+        self.covers.update(cx, |covers, cx| covers.release(cx));
+        self.catalog.update(cx, |catalog, cx| catalog.rest(cx));
+    }
+
+    /// E voltou: a obra pode ter mudado em outra.
+    pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load(window, cx);
+    }
+
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.notes_task = Task::ready(());
         self.save_notes(cx);
