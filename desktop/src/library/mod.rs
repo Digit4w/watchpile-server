@@ -5,6 +5,9 @@ mod fit;
 mod form;
 mod header;
 mod piles;
+pub mod title;
+
+pub use title::Title;
 
 use crate::art::Covers;
 use crate::client::{Client, Failure, Filters, Result};
@@ -35,8 +38,13 @@ const TYPING: Duration = Duration::from_millis(250);
 const SKELETON_AFTER: Duration = Duration::from_millis(200);
 const SKELETON_FOR: Duration = Duration::from_millis(300);
 
-/// A sessão caiu enquanto a tela estava aberta.
-pub struct SignedOut;
+/// O que quem mostra as telas precisa saber.
+pub enum Event {
+    /// A sessão caiu enquanto a tela estava aberta.
+    SignedOut,
+    /// Alguém quer ver a obra. Vão junto os tipos que ela pode ter.
+    Open(Box<Entry>, Vec<MediaType>),
+}
 
 pub struct Library {
     client: Client,
@@ -65,7 +73,7 @@ pub struct Library {
     _subscriptions: [Subscription; 2],
 }
 
-impl EventEmitter<SignedOut> for Library {}
+impl EventEmitter<Event> for Library {}
 
 impl Library {
     pub fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -160,7 +168,7 @@ impl Library {
                         // Outra lista começa do topo.
                         this.scroll.scroll_to_item(0, ScrollStrategy::Top);
                     }
-                    Err(Failure::Refused(401)) => cx.emit(SignedOut),
+                    Err(Failure::Refused(401)) => cx.emit(Event::SignedOut),
                     Err(_) => this.failed = true,
                 }
                 cx.notify();
@@ -214,7 +222,7 @@ impl Library {
             this.update(cx, |this, cx| {
                 this.saving.remove(&id);
                 match saved {
-                    Ok(saved) => this.replace(saved),
+                    Ok(saved) => this.replace(saved, cx),
                     // O que está na tela não é o que o servidor tem.
                     Err(_) => this.reload(Duration::ZERO, cx),
                 }
@@ -226,11 +234,26 @@ impl Library {
         cx.notify();
     }
 
-    fn replace(&mut self, saved: Entry) {
+    pub fn replace(&mut self, saved: Entry, cx: &mut Context<Self>) {
         let mut entries = self.entries.iter_mut().flatten();
         if let Some(entry) = entries.find(|entry| entry.id == saved.id) {
             *entry = saved;
+            cx.notify();
         }
+    }
+
+    fn visit(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.open = None;
+        if let Some(entry) = self.entry(id) {
+            let types = self.offered(Some(&entry.media_type)).cloned().collect();
+            cx.emit(Event::Open(Box::new(entry.clone()), types));
+        }
+        cx.notify();
+    }
+
+    /// A capa mudou no servidor.
+    pub fn forget_cover(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.covers.update(cx, |covers, cx| covers.forget(id, cx));
     }
 
     /// Provedor fora do ar não muda a obra: ela fica como estava.
@@ -245,8 +268,8 @@ impl Library {
             this.update(cx, |this, cx| {
                 this.refreshing.remove(&id);
                 if let Ok(fresh) = fresh {
-                    this.replace(fresh);
-                    this.covers.update(cx, |covers, cx| covers.forget(id, cx));
+                    this.replace(fresh, cx);
+                    this.forget_cover(id, cx);
                 }
                 cx.notify();
             })
@@ -270,16 +293,21 @@ impl Library {
                 if removed.is_err() {
                     return this.reload(Duration::ZERO, cx);
                 }
-                this.open = None;
-                this.total = this.total.map(|total| total.saturating_sub(1));
-                if let Some(entries) = &mut this.entries {
-                    entries.retain(|entry| entry.id != id);
-                }
-                cx.notify();
+                this.forget(id, cx);
             })
             .ok();
         })
         .detach();
+        cx.notify();
+    }
+
+    /// A obra deixou de existir.
+    pub fn forget(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.open = None;
+        self.total = self.total.map(|total| total.saturating_sub(1));
+        if let Some(entries) = &mut self.entries {
+            entries.retain(|entry| entry.id != id);
+        }
         cx.notify();
     }
 

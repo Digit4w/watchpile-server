@@ -4,11 +4,13 @@
 pub use crate::{
     features::{
         auth::Credentials,
-        entries::{Entry, Link, Sort, Status},
+        entries::{Entry, History, Link, Sort, Status},
         media_types::MediaType,
         piles::Pile,
         preferences::Visibility,
+        providers::detail::Reason,
         setup,
+        titles::Details,
     },
     session::User,
 };

@@ -2,13 +2,15 @@
 use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{account, app, nav};
-use crate::library::{Library, SignedOut};
+use crate::library::{self, Library, Title, title};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
+use crate::widgets::pressable;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use watchpile_server::api::User;
+use watchpile_server::api::{Entry, MediaType, User};
 
 pub const SIDEBAR: Pixels = px(240.);
 
@@ -18,7 +20,10 @@ pub struct Shell {
     client: Client,
     user: User,
     library: Entity<Library>,
-    _signed_out: Subscription,
+    /// A obra aberta por cima da biblioteca, que guarda o lugar da lista.
+    title: Option<Entity<Title>>,
+    _title: Option<Subscription>,
+    _library: Subscription,
 }
 
 impl EventEmitter<LoggedOut> for Shell {}
@@ -26,13 +31,49 @@ impl EventEmitter<LoggedOut> for Shell {}
 impl Shell {
     pub fn new(client: Client, user: User, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = cx.new(|cx| Library::new(client.clone(), window, cx));
-        let signed_out = cx.subscribe(&library, |_, _, _: &SignedOut, cx| cx.emit(LoggedOut));
+        let listening =
+            cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
+                library::Event::SignedOut => cx.emit(LoggedOut),
+                library::Event::Open(entry, types) => {
+                    this.visit(entry.as_ref().clone(), types.clone(), window, cx);
+                }
+            });
         Self {
             client,
             user,
             library,
-            _signed_out: signed_out,
+            title: None,
+            _title: None,
+            _library: listening,
         }
+    }
+
+    fn visit(
+        &mut self,
+        entry: Entry,
+        types: Vec<MediaType>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let client = self.client.clone();
+        let title = cx.new(|cx| Title::new(client, entry, types, window, cx));
+        let listening = cx.subscribe(&title, |this, _, event, cx| {
+            this.library.update(cx, |library, cx| match event {
+                title::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
+                title::Event::Cover(id) => library.forget_cover(*id, cx),
+                title::Event::Removed(id) => library.forget(*id, cx),
+                title::Event::Closed | title::Event::SignedOut => {}
+            });
+            match event {
+                title::Event::Closed => this.title = None,
+                title::Event::SignedOut => cx.emit(LoggedOut),
+                _ => {}
+            }
+            cx.notify();
+        });
+        self.title = Some(title);
+        self._title = Some(listening);
+        cx.notify();
     }
 
     fn log_out(&mut self, cx: &mut Context<Self>) {
@@ -136,10 +177,8 @@ impl Shell {
             )
             // Só entra aqui o destino que já existe neste app.
             .child(
-                div()
-                    .id("nav-library")
+                pressable("nav-library", nav::LIBRARY, true, cx)
                     .role(Role::Link)
-                    .aria_label(nav::LIBRARY)
                     .px_3()
                     .py_2()
                     .flex()
@@ -152,7 +191,11 @@ impl Shell {
                     .text_color(palette.surface)
                     .child(icon("library.svg", 18., palette.surface))
                     .child(nav::LIBRARY)
-                    .test_support(),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(title) = &this.title {
+                            title.update(cx, |title, cx| title.leave(cx));
+                        }
+                    })),
             )
             .child(div().flex_1())
             .child(
@@ -171,6 +214,9 @@ impl Render for Shell {
             .size_full()
             .flex()
             .child(self.sidebar(cx))
-            .child(div().flex_1().min_w_0().child(self.library.clone()))
+            .child(div().flex_1().min_w_0().map(|this| match &self.title {
+                Some(title) => this.child(title.clone()),
+                None => this.child(self.library.clone()),
+            }))
     }
 }

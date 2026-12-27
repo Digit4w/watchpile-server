@@ -68,38 +68,6 @@ impl EntryView<'_> {
             })
     }
 
-    fn art(&self, at: Size<Pixels>, radius: Pixels, initial: f32, cx: &App) -> AnyElement {
-        if let Some(image) = &self.image {
-            return img(image.clone())
-                .w(at.width)
-                .h(at.height)
-                .flex_none()
-                .rounded(radius)
-                .object_fit(ObjectFit::Cover)
-                .into_any_element();
-        }
-        let palette = cx.palette();
-        let letter = self.entry.title.chars().next();
-        div()
-            .w(at.width)
-            .h(at.height)
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(radius)
-            .bg(linear_gradient(
-                135.,
-                linear_color_stop(palette.raised, 0.),
-                linear_color_stop(palette.line, 1.),
-            ))
-            .text_size(px(initial))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(palette.faint)
-            .children(letter.map(|letter| letter.to_uppercase().to_string()))
-            .into_any_element()
-    }
-
     /// Sem o que contar não há contador: nem no tipo, nem na obra de uma parte só.
     fn counts(&self) -> bool {
         self.media_type.is_some_and(|info| info.counts_progress) && self.entry.total != Some(1)
@@ -130,7 +98,7 @@ impl EntryView<'_> {
             })
     }
 
-    fn counter(&self, size: f32, color: Hsla, cx: &mut Context<Library>) -> Div {
+    fn counter(&self, size: f32, color: Hsla, cx: &mut Context<Library>) -> impl IntoElement {
         let entry = self.entry;
         let total = entry
             .total
@@ -152,6 +120,7 @@ impl EntryView<'_> {
                     .child(format!("{} / {total}", entry.progress)),
             )
             .child(self.step(1, cx))
+            .on_mouse_up(MouseButton::Left, stop)
     }
 
     fn status(&self, size: f32, color: Hsla, cx: &mut Context<Library>) -> Popover {
@@ -173,23 +142,27 @@ impl EntryView<'_> {
                     .child(copy::status(current))
                     .child(icon("icons/chevron-down.svg", 12., color)),
             );
-        Popover::new(self.key("status-menu"))
-            .trigger(trigger)
-            .w(px(208.))
-            .p_1()
-            .content(move |_, _, cx| {
-                let popover = cx.entity();
-                div().children(STATUSES.map(|status| {
-                    let (library, popover) = (library.clone(), popover.clone());
-                    let label = copy::status(status);
-                    menu_row(label, label, status == current, cx).on_click(move |_, window, cx| {
-                        popover.update(cx, |popover, cx| popover.dismiss(window, cx));
-                        library.update(cx, |this, cx| {
-                            this.save(id, cx, move |client| client.set_status(id, status));
-                        });
-                    })
-                }))
-            })
+        status_menu(
+            Popover::new(self.key("status-menu")).trigger(trigger),
+            current,
+            move |status, _, cx| {
+                library.update(cx, |this, cx| {
+                    this.save(id, cx, move |client| client.set_status(id, status));
+                });
+            },
+        )
+    }
+
+    /// Abre a obra. Fica embaixo dos controles: o clique que um deles recebe para
+    /// nele.
+    fn link(&self, cx: &mut Context<Library>) -> impl IntoElement + use<> {
+        let id = self.entry.id;
+        pressable(self.key("open"), self.entry.title.clone(), true, cx)
+            .role(Role::Link)
+            .absolute()
+            .inset_0()
+            .rounded(RADIUS_MD)
+            .on_click(cx.listener(move |this, _, _, cx| this.visit(id, cx)))
     }
 
     /// O que só aparece com o mouse em cima, com o foco dentro, ou enquanto o
@@ -222,6 +195,7 @@ impl EntryView<'_> {
             let trigger = self.shortcut("actions", "icons/ellipsis.svg", 28., cx);
             return self
                 .on_hover(CARD)
+                .on_mouse_up(MouseButton::Left, stop)
                 .absolute()
                 .top_1p5()
                 .left_1p5()
@@ -242,8 +216,9 @@ impl EntryView<'_> {
             .gap_2()
             .rounded(RADIUS_MD)
             .bg(palette.surface.opacity(0.4))
-            .child(self.tracking(pencil, cx))
-            .child(self.menu(more, Anchor::TopCenter, cx))
+            // O clique para em cada botão. O vão entre eles ainda abre a obra.
+            .child(only(self.tracking(pencil, cx)))
+            .child(only(self.menu(more, Anchor::TopCenter, cx)))
             .into_any_element()
     }
 
@@ -284,7 +259,7 @@ impl EntryView<'_> {
                 div()
                     .flex()
                     .justify_center()
-                    .child(self.status(11., palette.muted, cx))
+                    .child(only(self.status(11., palette.muted, cx)))
                     .into_any_element()
             }
         });
@@ -298,7 +273,15 @@ impl EntryView<'_> {
             .h(at.height)
             .rounded(RADIUS_MD)
             .aria_label(entry.title.clone())
-            .child(self.art(at, RADIUS_MD, if small { 24. } else { 30. }, cx))
+            .child(cover(
+                &entry.title,
+                self.image.clone(),
+                at,
+                RADIUS_MD,
+                if small { 24. } else { 30. },
+                cx,
+            ))
+            .child(self.link(cx))
             .child(self.shortcuts(small, cx))
             .child(
                 div()
@@ -369,6 +352,7 @@ impl EntryView<'_> {
         div()
             .id(self.key("entry"))
             .group(ROW)
+            .relative()
             .w_full()
             .h(px(if compact { 36. } else { 56. }))
             .flex()
@@ -378,9 +362,17 @@ impl EntryView<'_> {
             .rounded(if compact { RADIUS_SM } else { RADIUS_MD })
             .aria_label(entry.title.clone())
             .hover(|style| style.bg(palette.card))
+            .child(self.link(cx))
             .child(self.type_icon(18., palette.faint))
             .when(!compact, |this| {
-                this.child(self.art(size(px(36.), px(54.)), RADIUS_SM, 12., cx))
+                this.child(cover(
+                    &entry.title,
+                    self.image.clone(),
+                    size(px(36.), px(54.)),
+                    RADIUS_SM,
+                    12.,
+                    cx,
+                ))
             })
             .child(
                 div()
@@ -396,6 +388,7 @@ impl EntryView<'_> {
                     div()
                         .flex()
                         .ml(px(-4.))
+                        .on_mouse_up(MouseButton::Left, stop)
                         .child(self.status(12., palette.faint, cx)),
                 ),
             )
@@ -403,7 +396,7 @@ impl EntryView<'_> {
                 this.child(
                     fixed(ADDED_WIDTH)
                         .text_color(palette.faint)
-                        .child(added(&entry.created_at)),
+                        .child(date(&entry.created_at)),
                 )
             })
             .when(width >= SHOWS_RATING, |this| {
@@ -427,13 +420,88 @@ impl EntryView<'_> {
             .child(fixed(PROGRESS_WIDTH).when(self.counts(), |this| {
                 this.child(self.counter(12., palette.ink, cx))
             }))
-            .child(self.on_hover(ROW).w(px(MENU_WIDTH)).flex_none().child({
-                let trigger = self.shortcut("actions", "icons/ellipsis.svg", 32., cx);
-                self.menu(trigger, Anchor::TopRight, cx)
-            }))
+            .child(
+                self.on_hover(ROW)
+                    .w(px(MENU_WIDTH))
+                    .flex_none()
+                    .on_mouse_up(MouseButton::Left, stop)
+                    .child({
+                        let trigger = self.shortcut("actions", "icons/ellipsis.svg", 32., cx);
+                        self.menu(trigger, Anchor::TopRight, cx)
+                    }),
+            )
             .test_support()
             .into_any_element()
     }
+}
+
+/// A capa, ou a inicial do título no lugar dela.
+pub fn cover(
+    title: &str,
+    image: Option<Arc<RenderImage>>,
+    at: Size<Pixels>,
+    radius: Pixels,
+    initial: f32,
+    cx: &App,
+) -> AnyElement {
+    if let Some(image) = image {
+        return img(image)
+            .w(at.width)
+            .h(at.height)
+            .flex_none()
+            .rounded(radius)
+            .object_fit(ObjectFit::Cover)
+            .into_any_element();
+    }
+    let palette = cx.palette();
+    let letter = title.chars().next();
+    div()
+        .w(at.width)
+        .h(at.height)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(radius)
+        .bg(linear_gradient(
+            135.,
+            linear_color_stop(palette.raised, 0.),
+            linear_color_stop(palette.line, 1.),
+        ))
+        .text_size(px(initial))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(palette.faint)
+        .children(letter.map(|letter| letter.to_uppercase().to_string()))
+        .into_any_element()
+}
+
+/// O clique para no controle, e não abre a obra que está embaixo.
+fn stop(_: &MouseUpEvent, _: &mut Window, cx: &mut App) {
+    cx.stop_propagation();
+}
+
+/// Um controle por cima da área que abre a obra.
+fn only(control: impl IntoElement) -> Div {
+    div().on_mouse_up(MouseButton::Left, stop).child(control)
+}
+
+/// O menu de status, igual onde quer que o botão esteja.
+pub fn status_menu(
+    popover: Popover,
+    current: Status,
+    choose: impl Fn(Status, &mut Window, &mut App) + Clone + 'static,
+) -> Popover {
+    popover.w(px(208.)).p_1().content(move |_, _, cx| {
+        let popover = cx.entity();
+        div().children(STATUSES.map(|status| {
+            let (choose, popover) = (choose.clone(), popover.clone());
+            let label = copy::status(status);
+            menu_row(label, label, status == current, cx).on_click(move |_, window, cx| {
+                popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                choose(status, window, cx);
+            })
+        }))
+    })
 }
 
 fn fixed(width: f32) -> Div {
@@ -480,7 +548,7 @@ pub fn column_labels(view: ViewMode, width: Pixels, cx: &App) -> impl IntoElemen
 }
 
 /// "Aug 12, 2026", no fuso de quem lê.
-fn added(iso: &str) -> String {
+pub fn date(iso: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(iso)
         .map(|date| {
             date.with_timezone(&chrono::Local)

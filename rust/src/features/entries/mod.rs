@@ -584,12 +584,20 @@ async fn remove_all(user: User, State(app): State<App>) -> Result<Json<Value>, E
     Ok(Json(json!({ "deleted": deleted })))
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct History {
+    pub started_at: Option<String>,
+    pub last_at: Option<String>,
+    pub events: i64,
+}
+
 /// Quando a obra começou, quando andou por último e quantas vezes andou.
 async fn history(
     user: User,
     State(app): State<App>,
     Path(id): Path<i64>,
-) -> Result<Json<Value>, Error> {
+) -> Result<Json<History>, Error> {
     let history = app
         .db
         .run(move |connection| {
@@ -604,11 +612,11 @@ async fn history(
                 ),
                 [id],
                 |row| {
-                    Ok(json!({
-                        "startedAt": row.get::<_, Option<String>>(0)?,
-                        "lastAt": row.get::<_, Option<String>>(1)?,
-                        "events": row.get::<_, i64>(2)?,
-                    }))
+                    Ok(History {
+                        started_at: row.get(0)?,
+                        last_at: row.get(1)?,
+                        events: row.get(2)?,
+                    })
                 },
             )?)
         })
