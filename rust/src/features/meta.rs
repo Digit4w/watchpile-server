@@ -1,4 +1,5 @@
 use axum::{Json, response::Html};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{VERSION, error::Error, session::User};
@@ -8,10 +9,17 @@ pub async fn health() -> Json<Value> {
     Json(json!({ "status": "ok" }))
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct Meta {
+    pub version: String,
+}
+
 /// Pede sessão: publicar a versão antes do login ajudaria quem procura
 /// instalação desatualizada.
-pub async fn meta(_: User) -> Json<Value> {
-    Json(json!({ "version": VERSION }))
+pub async fn meta(_: User) -> Json<Meta> {
+    Json(Meta {
+        version: VERSION.to_owned(),
+    })
 }
 
 /// O contrato inteiro, inclusive o que este servidor ainda não responde.

@@ -5,7 +5,7 @@ use axum::{
     extract::State,
     routing::{delete, get},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{art, providers::cache};
 use crate::{App, error::Error, session::Admin};
@@ -17,16 +17,16 @@ pub fn router() -> Router<App> {
         .route("/art-cache", delete(clear_art_cache))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Storage {
-    provider_cache: cache::Usage,
-    art_cache: art::Usage,
+pub struct Storage {
+    pub provider_cache: cache::Usage,
+    pub art_cache: art::Usage,
 }
 
-#[derive(Serialize)]
-struct Cleared<T> {
-    cleared: T,
+#[derive(Serialize, Deserialize)]
+pub struct Cleared<T> {
+    pub cleared: T,
 }
 
 async fn usage(_: Admin, State(app): State<App>) -> Result<Json<Storage>, Error> {

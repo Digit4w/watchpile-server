@@ -19,6 +19,7 @@ pub mod nav {
     pub const LIBRARY: &str = "Library";
     pub const PILES: &str = "Piles";
     pub const SEARCH: &str = "Search";
+    pub const SETTINGS: &str = "Settings";
     pub const PINNED: &str = "PINNED";
 }
 
@@ -888,6 +889,206 @@ pub mod notifications {
             "interrupted" => "The server restarted while it was running. Start it again.",
             "unexpected" => "Something went wrong on our side. Start it again.",
             _ => "It stopped before finishing. Start it again.",
+        }
+    }
+}
+
+/// As configurações, uma seção em cada módulo.
+pub mod settings {
+    use super::number;
+    use crate::settings::Section;
+
+    pub const TITLE: &str = super::nav::SETTINGS;
+    pub const BACK: &str = "Back to Watchpile";
+    pub const YOU: &str = "YOU";
+    pub const INSTANCE: &str = "THIS INSTANCE";
+
+    pub fn section(section: Section) -> &'static str {
+        match section {
+            Section::Account => "Account",
+            Section::Preferences => "Preferences",
+            Section::Export => "Export",
+            Section::Storage => "Storage",
+            Section::About => "About",
+        }
+    }
+
+    fn counted(count: i64, one: &str, many: &str) -> String {
+        format!("{} {}", number(count), if count == 1 { one } else { many })
+    }
+
+    fn titles(count: i64) -> String {
+        counted(count, "title", "titles")
+    }
+
+    /// "2.4 MB". A base é 1024, que é a de `WATCHPILE_ART_CACHE_MB`.
+    fn size(bytes: u64) -> String {
+        let Some((unit, shift)) = [("GB", 30), ("MB", 20), ("kB", 10)]
+            .into_iter()
+            .find(|(_, shift)| bytes >> shift > 0)
+        else {
+            return counted(bytes as i64, "byte", "bytes");
+        };
+        let tenths = (bytes as f64 / f64::from(1 << shift) * 10.).round() as i64;
+        let whole = number(tenths / 10);
+        match tenths % 10 {
+            0 => format!("{whole} {unit}"),
+            tenth => format!("{whole}.{tenth} {unit}"),
+        }
+    }
+
+    pub mod account {
+        use super::titles;
+        use crate::widgets::Question;
+
+        pub const BODY: &str = "Who you are on this server.";
+        pub const USERNAME: &str = "USERNAME";
+        pub const ROLE: &str = "ROLE";
+        pub const ADMIN_BODY: &str =
+            "You set up this server: its media types and where it looks titles up.";
+        pub const MEMBER_BODY: &str =
+            "Your titles, piles and progress are yours. The server itself is set up by its admin.";
+        pub const DANGER: &str = "Danger zone";
+        pub const LIBRARY: &str = "Your library";
+        pub const LIBRARY_BODY: &str = "Every title you track, with its progress, history, provider links and place in each pile. Your piles stay, empty.";
+        pub const DELETE: &str = "Delete every title";
+        pub const NOT_DELETED: &str = "That didn't go through. Nothing was deleted.";
+
+        pub fn at_stake(count: usize) -> String {
+            match count {
+                0 => "Your library is already empty.".to_owned(),
+                count => format!(
+                    "Deletes {}. This cannot be undone — export your library first if you might want it back.",
+                    titles(count as i64)
+                ),
+            }
+        }
+
+        pub fn deleting(count: usize) -> Question<String> {
+            Question {
+                title: "Delete every title?",
+                body: format!(
+                    "{} and everything tracked about them. This cannot be undone.",
+                    titles(count as i64)
+                ),
+                confirm: "Delete",
+            }
+        }
+
+        pub fn deleted(count: i64) -> String {
+            format!("{} deleted.", titles(count))
+        }
+    }
+
+    pub mod preferences {
+        pub const BODY: &str = "What this app offers you. These choices are yours — everyone else on this server keeps their own.";
+        pub const TYPES: &str = "Media types";
+        pub const TYPES_BODY: &str =
+            "Which types this app offers you — in filters, in search, and when you add a title.";
+        pub const KEEPS: &str = "Hiding a type never touches your titles: the ones you already have stay in your library.";
+        pub const NO_UNIT: &str = "No unit";
+        pub const LAST: &str =
+            "At least one type stays visible: it is what search and the add sheet offer.";
+        pub const FAILED: &str = "That didn't save. Try again.";
+
+        pub fn show(name: &str) -> String {
+            format!("Show {name}")
+        }
+    }
+
+    pub mod export {
+        use super::titles;
+
+        pub const BODY: &str =
+            "Take your library with you. The file is the same CSV this server imports.";
+        pub const CSV: &str = "Library as CSV";
+        pub const CSV_BODY: &str = "One row per title, with status, progress and the provider link. Piles, ratings and notes are not in it yet.";
+        pub const SAVE: &str = "Save…";
+        pub const NOT_READ: &str = "Couldn't read your library. Try again.";
+        pub const NOT_WRITTEN: &str = "Couldn't write the file there. Try another folder.";
+        pub const NO_PICKER: &str = "This system has no window to choose where to save.";
+
+        pub fn in_library(count: usize) -> String {
+            match count {
+                0 => "Nothing to export yet. The file would have only its header row.".to_owned(),
+                count => format!("{} in your library", titles(count as i64)),
+            }
+        }
+
+        pub fn saved(path: &str) -> String {
+            format!("Saved to {path}")
+        }
+    }
+
+    pub mod storage {
+        use super::{counted, size};
+        use crate::client::Cache;
+
+        pub const BODY: &str = "What this server keeps because it can fetch it again. Clearing either one is safe — it comes back on the next search.";
+        pub const KEPT: &str = "The saved copy of each title stays: it is what keeps your library readable when a provider is down.";
+        pub const CLEAR: &str = "Clear";
+        pub const CLEARING: &str = "Clearing…";
+        pub const FAILED: &str = "Couldn't clear that. Nothing changed.";
+        const EMPTY: &str = "Nothing cached right now.";
+
+        /// O nome de um cache e o que há nele.
+        pub fn cache(cache: Cache) -> (&'static str, &'static str) {
+            match cache {
+                Cache::Answers => (
+                    "Search results",
+                    "Answers from providers, kept for six hours so the same search does not spend the quota twice.",
+                ),
+                Cache::Art => (
+                    "Artwork",
+                    "Posters and covers on disk. Clearing them frees space; they download again as you browse.",
+                ),
+            }
+        }
+
+        pub fn answers(count: i64, bytes: i64) -> String {
+            if count == 0 {
+                return EMPTY.to_owned();
+            }
+            let count = counted(count, "response", "responses");
+            format!("{count} · {}", size(bytes as u64))
+        }
+
+        pub fn art(count: i64, bytes: i64, limit: u64) -> String {
+            if count == 0 {
+                return EMPTY.to_owned();
+            }
+            let count = counted(count, "file", "files");
+            format!("{count} · {} of {}", size(bytes as u64), size(limit))
+        }
+
+        pub fn freed(bytes: i64) -> String {
+            format!("{} freed.", size(bytes as u64))
+        }
+    }
+
+    pub mod about {
+        pub const BODY: &str = "A self-hosted tracker for the things you watch, read and play.";
+        pub const VERSION: &str = "VERSION";
+        pub const VERSION_BODY: &str = "The version of this app and of the server inside it.";
+        pub const WAITING: &str = "—";
+        pub const LICENSE: &str = "LICENSE";
+        pub const LICENSE_BODY: &str =
+            "You run this yourself, and the source stays open to whoever you share it with.";
+        pub const DATA: &str = "YOUR DATA";
+        pub const DATA_BODY: &str = "Everything lives in one SQLite file on this computer. To back it up, close the app and copy that file.";
+    }
+
+    #[test]
+    fn sizes_read_like_the_limit_was_written() {
+        for (bytes, text) in [
+            (0, "0 bytes"),
+            (1, "1 byte"),
+            (1023, "1,023 bytes"),
+            (1536, "1.5 kB"),
+            (512 << 20, "512 MB"),
+            (5 << 30, "5 GB"),
+        ] {
+            assert_eq!(size(bytes), text);
         }
     }
 }

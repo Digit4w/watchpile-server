@@ -20,6 +20,7 @@ const OURS: &[(&str, &[u8])] = ours![
     "reorder",
     "resize-left",
     "resize-right",
+    "settings",
     "view-compact-grid",
     "view-compact-list",
     "view-grid",

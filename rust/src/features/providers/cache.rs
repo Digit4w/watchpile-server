@@ -1,12 +1,12 @@
 //! As respostas guardadas dos provedores.
 
 use rusqlite::{Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Usage {
-    responses: i64,
-    bytes: i64,
+    pub responses: i64,
+    pub bytes: i64,
 }
 
 pub fn usage(connection: &Connection) -> rusqlite::Result<Usage> {
