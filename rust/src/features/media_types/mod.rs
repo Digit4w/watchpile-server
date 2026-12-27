@@ -35,31 +35,31 @@ pub fn router() -> Router<App> {
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct LocalizedName {
-    name: String,
-    plural: String,
-    progress_unit: Option<String>,
+pub struct LocalizedName {
+    pub name: String,
+    pub plural: String,
+    pub progress_unit: Option<String>,
 }
 
 /// O nome em cada idioma. A ordem importa: na falta de um idioma melhor, vale o
 /// primeiro.
-type Names = IndexMap<String, LocalizedName>;
+pub type Names = IndexMap<String, LocalizedName>;
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct MediaType {
-    slug: String,
-    icon: String,
-    counts_progress: bool,
-    tracks_time: bool,
+pub struct MediaType {
+    pub slug: String,
+    pub icon: String,
+    pub counts_progress: bool,
+    pub tracks_time: bool,
     /// Quem pode responder a busca deste tipo.
-    providers: Vec<String>,
+    pub providers: Vec<String>,
     /// Quem responde. Nulo quando há mais de um e ninguém escolheu.
-    effective_provider: Option<String>,
-    entry_count: i64,
+    pub effective_provider: Option<String>,
+    pub entry_count: i64,
     #[serde(flatten)]
-    resolved: LocalizedName,
-    names: Names,
+    pub resolved: LocalizedName,
+    pub names: Names,
 }
 
 const COLUMNS: &str = "

@@ -2,6 +2,12 @@
 //! servidor escreve, então um campo que muda aqui não compila lá.
 
 pub use crate::{
-    features::{auth::Credentials, setup},
+    features::{
+        auth::Credentials,
+        entries::{Entry, Sort, Status},
+        media_types::MediaType,
+        preferences::Visibility,
+        setup,
+    },
     session::User,
 };

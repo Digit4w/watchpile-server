@@ -2,6 +2,7 @@
 use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{account, app, nav};
+use crate::library::{Library, SignedOut};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -9,20 +10,29 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::*;
 use watchpile_server::api::User;
 
-const SIDEBAR: Pixels = px(240.);
+pub const SIDEBAR: Pixels = px(240.);
 
 pub struct LoggedOut;
 
 pub struct Shell {
     client: Client,
     user: User,
+    library: Entity<Library>,
+    _signed_out: Subscription,
 }
 
 impl EventEmitter<LoggedOut> for Shell {}
 
 impl Shell {
-    pub fn new(client: Client, user: User) -> Self {
-        Self { client, user }
+    pub fn new(client: Client, user: User, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let library = cx.new(|cx| Library::new(client.clone(), window, cx));
+        let signed_out = cx.subscribe(&library, |_, _, _: &SignedOut, cx| cx.emit(LoggedOut));
+        Self {
+            client,
+            user,
+            library,
+            _signed_out: signed_out,
+        }
     }
 
     fn log_out(&mut self, cx: &mut Context<Self>) {
@@ -157,17 +167,10 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().child(self.sidebar(cx)).child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .px_8()
-                .h(px(72.))
-                .flex()
-                .items_center()
-                .text_size(px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(nav::LIBRARY),
-        )
+        div()
+            .size_full()
+            .flex()
+            .child(self.sidebar(cx))
+            .child(div().flex_1().min_w_0().child(self.library.clone()))
     }
 }

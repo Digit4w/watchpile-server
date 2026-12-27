@@ -23,7 +23,7 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | --- | --- | --- |
 | `/login` | entrar, criar a primeira conta, sair | |
 | `/setup` | | idioma e tipos da instalação |
-| `/library` | | tudo |
+| `/library` | quatro modos, busca, filtros, ordenação, `+`/`−`, status e capas | adicionar e editar obra, o menu `⋯`, abrir a obra |
 | `/library/:id`, `/search/:provider/:id` | | tudo |
 | `/` (Home) | | tudo |
 | `/piles`, `/piles/:id` | | tudo |
@@ -44,6 +44,8 @@ A sidebar só mostra o destino que já existe aqui.
 - **Os textos moram em `src/copy.rs`**, e nenhuma tela escreve o seu.
 - **Imagem se entrega por bytes, já reduzida.** Pelo caminho padrão o GPUI guarda
   toda imagem que já carregou.
+- **As escolhas do aparelho ficam em `desktop.json`**, ao lado do banco: é o
+  `localStorage` do client web.
 - **O GPUI não desfoca o que está atrás** dentro da janela, então as peças de vidro
   ficam só translúcidas.
 

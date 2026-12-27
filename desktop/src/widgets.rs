@@ -1,0 +1,117 @@
+//! As peças que mais de uma tela usa.
+use crate::assets::icon;
+use crate::theme::{ActivePalette as _, DISABLED, RADIUS_LG, RADIUS_SM};
+use gpui_kit::base::ObservedElement;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+/// Fora dos testes é só o `Stateful<Div>`.
+pub type Pressable = ObservedElement<Stateful<Div>>;
+
+/// Uma área que se aperta, com o mouse ou pelo teclado. O desenho é de quem usa.
+pub fn pressable(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    enabled: bool,
+    cx: &App,
+) -> Pressable {
+    let ink = cx.palette().ink;
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .rounded(RADIUS_SM)
+        .when(enabled, |this| {
+            this.cursor_pointer()
+                .tab_index(0)
+                .focus_visible(move |style| style.shadow(ring(ink)))
+        })
+        .when(!enabled, |this| this.opacity(DISABLED))
+        .test_support()
+}
+
+fn ring(ink: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: ink.opacity(0.5),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(3.),
+        inset: false,
+    }]
+}
+
+pub fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text = text.into();
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A linha de um menu. Escolhida, ela tem o ✓ e não reage ao mouse.
+pub fn menu_row(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Pressable {
+    let palette = cx.palette();
+    let label = label.into();
+    pressable(id, label.clone(), true, cx)
+        .role(Role::MenuItemRadio)
+        .aria_toggled(on.into())
+        .w_full()
+        .h_9()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .text_size(px(14.))
+        .text_color(if on { palette.ink } else { palette.muted })
+        .when(!on, |this| {
+            this.hover(|style| style.bg(palette.raised).text_color(palette.ink))
+        })
+        .child(div().flex_1().min_w_0().truncate().child(label))
+        .when(on, |this| {
+            this.child(icon("icons/check.svg", 14., palette.ink))
+        })
+}
+
+pub fn menu_section(label: &'static str, cx: &App) -> Div {
+    div()
+        .px_2()
+        .py_1()
+        .text_size(px(12.))
+        .text_color(cx.palette().faint)
+        .child(label)
+}
+
+pub fn menu_separator(cx: &App) -> Div {
+    div().my_1().h(px(1.)).bg(cx.palette().line)
+}
+
+/// O quadro de uma tela sem o que listar: vazia, nada casa, erro.
+pub fn notice(title: &'static str, body: &'static str, outline: Hsla, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_3()
+        .px_6()
+        .py(px(64.))
+        .rounded(RADIUS_LG)
+        .border_1()
+        .border_color(outline)
+        .child(
+            div()
+                .text_size(px(16.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(title),
+        )
+        .child(
+            div()
+                .max_w(px(384.))
+                .text_center()
+                .text_size(px(14.))
+                .text_color(cx.palette().muted)
+                .child(body),
+        )
+}

@@ -16,6 +16,7 @@ pub struct Palette {
     pub faint: Hsla,
     pub danger: Hsla,
     pub accent: Hsla,
+    pub glass: Hsla,
 }
 
 impl Global for Palette {}
@@ -31,8 +32,12 @@ impl ActivePalette for App {
 }
 
 /// `--radius-*`.
+pub const RADIUS_SM: Pixels = px(10.);
 pub const RADIUS_MD: Pixels = px(12.);
 pub const RADIUS_LG: Pixels = px(16.);
+
+/// `--opacity-disabled`.
+pub const DISABLED: f32 = 0.7;
 
 fn token(name: &str) -> Hsla {
     let start = format!("--color-{name}: oklch(");
@@ -88,6 +93,7 @@ pub fn init(cx: &mut App) {
         faint: token("faint"),
         danger: token("danger"),
         accent: token("accent"),
+        glass: token("glass"),
     };
     cx.set_global(palette);
 

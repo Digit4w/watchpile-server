@@ -75,7 +75,7 @@ impl Watchpile {
 
     fn enter(&mut self, user: User, window: &mut Window, cx: &mut Context<Self>) {
         let client = self.client.clone();
-        let shell = cx.new(|_| Shell::new(client, user));
+        let shell = cx.new(|cx| Shell::new(client, user, window, cx));
         let left = cx.subscribe_in(&shell, window, |this, _, _: &LoggedOut, window, cx| {
             this.open(window, cx);
         });

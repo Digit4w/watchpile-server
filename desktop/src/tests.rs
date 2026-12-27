@@ -1,10 +1,12 @@
-use crate::{app::Watchpile, backend::Backend, client::Client, theme};
+use crate::{app::Watchpile, backend::Backend, client::Client, client::Filters, theme};
 // O `*` do kit traz um `test` que esconderia este.
 use core::prelude::v1::test;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::*;
+use serde_json::json;
 use std::path::{Path, PathBuf};
+use watchpile_server::api::{Credentials, Sort, Status};
 
 /// Pasta que some no fim do teste.
 struct TempDir(PathBuf);
@@ -54,6 +56,32 @@ fn update(
     })
     .unwrap();
     cx.run_until_parked();
+}
+
+/// Uma instalação com conta criada, dentro da qual o app já abre.
+fn signed_in(dir: &TempDir, cx: &mut TestAppContext) -> (Backend, Client) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        theme::init(cx);
+    });
+    let backend = start(&dir.0);
+    let client = Client::new(&backend.origin(), &backend.data_dir);
+    client
+        .create_admin(&Credentials {
+            username: "ana".into(),
+            password: "senha-inventada".into(),
+        })
+        .unwrap();
+    (backend, client)
+}
+
+fn add(client: &Client, media_type: &str, title: &str, total: Option<i64>) -> usize {
+    let entry = json!({ "mediaType": media_type, "title": title, "total": total });
+    client.add_entry(entry).unwrap().id as usize
+}
+
+fn count(window: &Window) -> String {
+    window.find("count").label().unwrap_or_default().to_owned()
 }
 
 fn fill(username: &str, password: &str, window: &mut Window, cx: &mut App) {
@@ -134,22 +162,127 @@ fn says_why_the_server_did_not_start() {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn nobody_else_reads_the_session(_: &mut TestAppContext) {
+fn nobody_else_reads_the_session(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = TempDir::new("session");
-    let backend = start(&dir.0);
-    let client = Client::new(&backend.origin(), &backend.data_dir);
-    client
-        .create_admin(&watchpile_server::api::Credentials {
-            username: "ana".into(),
-            password: "senha-inventada".into(),
-        })
-        .ok()
-        .unwrap();
+    let (backend, _) = signed_in(&dir, cx);
     let mode = std::fs::metadata(dir.0.join("session"))
         .unwrap()
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn narrows_the_library_and_undoes_it(cx: &mut TestAppContext) {
+    let dir = TempDir::new("filters");
+    let (backend, client) = signed_in(&dir, cx);
+    let frieren = add(&client, "anime", "Frieren", Some(28));
+    let berserk = add(&client, "manga", "Berserk", None);
+    let window = open(&backend, cx);
+
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 titles");
+        window.click("chip-manga", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 of 2 titles");
+        assert!(window.try_find(("entry", frieren)).is_none());
+        assert!(window.find(("entry", berserk)).visible());
+        window.click("library-menu", cx);
+    });
+    // O status se escolhe numa lista que abre no lugar da raiz do menu.
+    update(window, cx, |window, cx| window.click("axis-status", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("axis-status").is_none());
+        window.click("Completed", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "0 of 2 titles");
+        window.click("chip-status", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 of 2 titles");
+        window.click("search", cx);
+        window.input("nada disso", cx);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "0 of 2 titles");
+        window.click("clear-filters", cx);
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(count(window), "2 titles");
+        assert!(window.find(("entry", frieren)).visible());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn moves_an_entry_without_reordering_the_list(cx: &mut TestAppContext) {
+    let dir = TempDir::new("progress");
+    let (backend, client) = signed_in(&dir, cx);
+    let short = add(&client, "anime", "Curta", Some(2));
+    let movie = add(&client, "movie", "Filme", None);
+    let window = open(&backend, cx);
+
+    let mut before = None;
+    update(window, cx, |window, cx| {
+        before = Some(window.find(("entry", short)).bounds());
+        // Filme não tem o que contar, então no lugar do contador está o status.
+        assert!(window.try_find(("more", movie)).is_none());
+        window.click(("more", short), cx);
+    });
+    update(window, cx, |window, cx| window.click(("more", short), cx));
+    // No total, o `+` não faz mais nada.
+    update(window, cx, |window, cx| window.click(("more", short), cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(Some(window.find(("entry", short)).bounds()), before);
+        window.click(("status", movie), cx);
+    });
+    update(window, cx, |window, cx| window.click("Dropped", cx));
+    let entries = client.entries(&Filters::default(), Sort::Title).unwrap();
+    assert_eq!(entries[0].progress, 2);
+    assert_eq!(entries[1].status, Status::Dropped);
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn remembers_how_the_library_is_shown(cx: &mut TestAppContext) {
+    let dir = TempDir::new("view");
+    let (backend, client) = signed_in(&dir, cx);
+    // Uma obra só: a primeira linha é a lista inteira.
+    let entry = add(&client, "anime", "Frieren", Some(28));
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(("entry", entry)).bounds().size.height, px(200.));
+        window.click("library-menu", cx);
+    });
+    update(window, cx, |window, cx| window.click("Compact list", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(window.find(("entry", entry)).bounds().size.height, px(36.));
+    });
+    let window = open(&backend, cx);
+    update(window, cx, |window, _| {
+        assert_eq!(window.find(("entry", entry)).bounds().size.height, px(36.));
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn asks_to_sign_in_again_when_the_session_is_gone(cx: &mut TestAppContext) {
+    let dir = TempDir::new("expired");
+    let (backend, client) = signed_in(&dir, cx);
+    let window = open(&backend, cx);
+    client.log_out().unwrap();
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "0 titles");
+        window.click("chip-anime", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.find("username").visible());
+    });
     backend.close().unwrap();
 }
