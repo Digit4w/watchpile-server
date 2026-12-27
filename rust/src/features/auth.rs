@@ -6,7 +6,7 @@ use axum::{
     routing::{get, post},
 };
 use rusqlite::OptionalExtension;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     App,
@@ -23,7 +23,7 @@ pub fn router() -> Router<App> {
         .route("/me", get(me))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Credentials {
     pub username: String,
     pub password: String,

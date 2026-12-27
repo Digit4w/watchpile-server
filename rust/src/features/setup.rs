@@ -44,10 +44,17 @@ fn is_configured(connection: &Connection) -> rusqlite::Result<bool> {
     Ok(configured_at.flatten().is_some())
 }
 
-#[derive(Serialize)]
-struct Status {
-    /// O passo que falta: `account`, depois `instance`, depois nenhum.
-    pending: Option<&'static str>,
+#[derive(Serialize, Deserialize)]
+pub struct Status {
+    pub pending: Option<Step>,
+}
+
+/// O passo que falta, nesta ordem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Step {
+    Account,
+    Instance,
 }
 
 async fn status(State(app): State<App>) -> Result<Json<Status>, Error> {
@@ -55,9 +62,9 @@ async fn status(State(app): State<App>) -> Result<Json<Status>, Error> {
         .db
         .run(|connection| {
             Ok(if !has_user(connection)? {
-                Some("account")
+                Some(Step::Account)
             } else if !is_configured(connection)? {
-                Some("instance")
+                Some(Step::Instance)
             } else {
                 None
             })

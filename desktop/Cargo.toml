@@ -1,0 +1,36 @@
+[package]
+name = "watchpile-desktop"
+# A versão publicada é a do `package.json`, a mesma do servidor.
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+
+[[bin]]
+name = "watchpile"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+dirs = "6"
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+serde = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+ureq = { version = "3", default-features = false, features = ["json"] }
+watchpile-server = { path = "../rust" }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["test-support"] }
+
+[features]
+# Dirige a janela por roteiro e tira captura. Nunca entra no pacote publicado.
+driver = ["gpui-kit/driver"]
+
+[profile.release]
+strip = true
+
+# Sem otimizar, cada login leva segundos.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3

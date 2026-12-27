@@ -1,0 +1,58 @@
+# Watchpile para desktop, em Rust
+
+A janela e o servidor num programa só: as telas em [GPUI](https://gpui.rs) com o
+[GPUI Kit](https://gpui-kit.com), e o servidor de `../rust` rodando dentro do mesmo
+processo. Por que ele existe está no brief, 3.0 e 3.4.
+
+**Ainda não é o que se baixa.** O app em Electron (`../electron`) continua nas
+releases até este cobrir todas as telas.
+
+```bash
+cargo run                       # os dados ficam na pasta "Watchpile Dev"
+WATCHPILE_DB_PATH=<arquivo> cargo run
+cargo test
+```
+
+Em release a pasta de dados é a mesma do Electron, para quem trocar de um para o
+outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
+(`README.md` da raiz).
+
+## O que já existe
+
+| Tela | Aqui | Falta |
+| --- | --- | --- |
+| `/login` | entrar, criar a primeira conta, sair | |
+| `/setup` | | idioma e tipos da instalação |
+| `/library` | | tudo |
+| `/library/:id`, `/search/:provider/:id` | | tudo |
+| `/` (Home) | | tudo |
+| `/piles`, `/piles/:id` | | tudo |
+| `/search` | | tudo |
+| `/notifications` | | tudo |
+| `/settings/*` | | tudo |
+| Janela | servidor embutido, sessão guardada, menu do macOS | recolher a sidebar, atualizar o app, servir o client web à rede, empacotar |
+
+A sidebar só mostra o destino que já existe aqui.
+
+## Como ele é organizado
+
+- **Nenhum tipo do contrato é escrito aqui.** Eles vêm de `watchpile_server::api`,
+  que são as structs que o servidor escreve. O app fala com ele por HTTP, pelas
+  mesmas rotas do client web.
+- **As cores vêm de `tokens.css`**, lido na compilação. Ele é cópia do
+  `watchpile-client`: mudou lá, copia aqui.
+- **Os textos moram em `src/copy.rs`**, e nenhuma tela escreve o seu.
+- **Imagem se entrega por bytes, já reduzida.** Pelo caminho padrão o GPUI guarda
+  toda imagem que já carregou.
+- **O GPUI não desfoca o que está atrás** dentro da janela, então as peças de vidro
+  ficam só translúcidas.
+
+## Conferir na tela
+
+Os testes abrem as telas de verdade contra um servidor de verdade, sem janela. Para
+ver os pixels, a feature `driver` dirige o app por roteiro e tira captura
+([documentação](https://gpui-kit.com/docs/driver.md)):
+
+```bash
+echo 'screenshot /tmp/tela.png' | GPUI_KIT_DRIVER=stdin cargo run --features driver
+```
