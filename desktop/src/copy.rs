@@ -500,6 +500,7 @@ pub mod pile_list {
     pub const CREATE: &str = "Create pile";
 
     pub const ACTIONS: &str = "Pile actions";
+    pub const EDIT: &str = "Edit pile";
     pub const DELETE: &str = "Delete pile";
     pub const DELETING: Question = Question {
         title: "Delete this pile?",
@@ -513,6 +514,27 @@ pub mod pile_list {
     pub const NO_MATCH_BODY: &str =
         "No pile by that name. Titles live in your library, and the search there finds them.";
     pub const CLEAR: &str = "Clear search";
+
+    pub const EDIT_BODY: &str = "Only you see this pile.";
+    pub const DESCRIPTION: &str = "Description";
+    pub const DESCRIPTION_PLACEHOLDER: &str = "What is this pile for?";
+    pub const BEHAVIOR: &str = "Behavior";
+    pub const REMOVE_COMPLETED: &str = "Remove when completed";
+    pub const REMOVE_COMPLETED_BODY: &str =
+        "Titles leave this pile when you mark them completed. They stay in your library.";
+
+    pub const COVER: &str = "Cover";
+    pub const COVER_HINT: &str =
+        "Square works best. Without a cover, the pile shows the first titles in it.";
+    pub const COVER_ADD: &str = "Add cover";
+    pub const COVER_CHANGE: &str = "Change cover";
+    pub const COVER_REMOVE: &str = "Remove";
+    pub const COVER_USE: &str = "Use this";
+    pub const COVER_DRAG: &str = "Drag to choose what fits in the square";
+    pub const COVER_TOO_LARGE: &str = "That image is too large. Pick one under 2 MB.";
+    pub const COVER_UNREADABLE: &str = "That file could not be read as an image.";
+    pub const COVER_UNSAVED: &str = "Could not save the cover. Try again.";
+    pub const COVER_NO_PICKER: &str = "Could not open the file picker.";
 
     pub fn count(total: usize) -> String {
         format!("{total} {}", if total == 1 { "pile" } else { "piles" })

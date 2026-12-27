@@ -7,7 +7,7 @@ use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{entry, form as copy, library, piles, title};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
-use crate::widgets::{Pressable, chip, chip_tint};
+use crate::widgets::{Pressable, chip, chip_tint, field, field_error, fine_print};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -307,7 +307,7 @@ impl EntryForm {
                     self.type_chip(info, true, cx).cursor_default()
                 }))
                 .children(reason.map(|reason| {
-                    hint(reason.clone(), cx)
+                    fine_print(reason.clone(), cx)
                         .id("type-locked")
                         .role(Role::Label)
                         .aria_label(reason)
@@ -364,8 +364,11 @@ fn provenance(picked: &Picked, cx: &App) -> Div {
                         .text_color(palette.ink)
                         .child(picked.title.clone()),
                 )
-                .child(hint(year.unwrap_or(copy::YEAR_UNKNOWN.to_owned()), cx))
-                .child(hint(title::from(&picked.provider_name), cx)),
+                .child(fine_print(
+                    year.unwrap_or(copy::YEAR_UNKNOWN.to_owned()),
+                    cx,
+                ))
+                .child(fine_print(title::from(&picked.provider_name), cx)),
         )
 }
 
@@ -379,22 +382,6 @@ fn option(
         .h_9()
         .px_2p5()
         .text_size(px(12.))
-}
-
-fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .text_size(px(12.))
-        .text_color(cx.palette().faint)
-        .child(text.into())
-}
-
-fn field(label: impl Into<SharedString>, cx: &App) -> Div {
-    div().flex().flex_col().gap_2().child(
-        div()
-            .text_size(px(12.))
-            .text_color(cx.palette().muted)
-            .child(label.into()),
-    )
 }
 
 impl Render for EntryForm {
@@ -445,7 +432,7 @@ impl Render for EntryForm {
                             .id("entry-title")
                             .aria_label(copy::TITLE),
                     )
-                    .children(self.picked().map(|_| hint(copy::TITLE_HINT, cx))),
+                    .children(self.picked().map(|_| fine_print(copy::TITLE_HINT, cx))),
             )
             .when_some(status, |this, current| {
                 let options = STATUSES.map(|status| {
@@ -474,24 +461,14 @@ impl Render for EntryForm {
                 this.child(
                     field(total.clone(), cx)
                         .child(Input::new(&self.total).id("entry-total").aria_label(total))
-                        .child(hint(copy::TOTAL_HINT, cx)),
+                        .child(fine_print(copy::TOTAL_HINT, cx)),
                 )
             })
             .when_some(picker, |this, picker| {
                 this.child(field(piles::LABEL, cx).child(picker))
             })
             .when(self.failed, |this| {
-                let error = self.words().failed;
-                this.child(
-                    div()
-                        .id("form-error")
-                        .role(Role::Alert)
-                        .aria_label(error)
-                        .text_size(px(12.))
-                        .text_color(palette.danger)
-                        .child(error)
-                        .test_support(),
-                )
+                this.child(field_error("form-error", self.words().failed, cx))
             })
     }
 }

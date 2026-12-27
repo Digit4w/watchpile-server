@@ -1,7 +1,7 @@
 //! Um widget: o nome, e as obras do recorte dele numa lista, em cartas ou numa fita.
 use super::Home;
 use super::arrange::Side;
-use super::gesture::{Grip, Held, Nothing};
+use super::gesture::{Grip, Held};
 use super::layout::{GAP, HEADER, HEADER_GAP, INSET};
 use super::settings::Panel;
 use crate::assets::icon;
@@ -11,7 +11,7 @@ use crate::library::carry::{Carried, Grab, Slots};
 use crate::library::fit::Grid;
 use crate::library::shelf::{self, Shelf, Vocabulary};
 use crate::theme::{ActivePalette as _, RADIUS_LG, chrome_motion};
-use crate::widgets::hint;
+use crate::widgets::{Nothing, hint};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
