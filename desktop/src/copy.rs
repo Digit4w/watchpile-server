@@ -15,6 +15,7 @@ pub mod app {
 }
 
 pub mod nav {
+    pub const HOME: &str = "Home";
     pub const LIBRARY: &str = "Library";
 }
 
@@ -47,6 +48,26 @@ pub mod login {
     pub const PASSWORD_HINT: &str = "At least 8 characters.";
     pub const INVALID: &str = "Incorrect username or password.";
     pub const BROKEN: &str = "Couldn't reach the server. Try again.";
+}
+
+pub mod home {
+    use watchpile_server::api::Kind;
+
+    pub const EMPTY: &str = "Your home is empty";
+    pub const EMPTY_BODY: &str = "The widgets you arrange in the web app show up here.";
+    pub const BROKEN: &str = "Your widgets couldn't be read. Try again — if it keeps happening, the log has the details.";
+    pub const WHOLE_LIBRARY: &str = "Whole library";
+    pub const NOTHING: &str = "Nothing matches this widget yet.";
+    pub const NOT_BUILT: &str = "This kind of widget doesn't show anything yet.";
+
+    pub const fn kind(kind: Kind) -> &'static str {
+        match kind {
+            Kind::List => "List",
+            Kind::Grid => "Grid",
+            Kind::Scroll => "Scroll",
+            Kind::Stats => "Stats",
+        }
+    }
 }
 
 /// O primeiro uso, depois da conta.

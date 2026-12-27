@@ -35,6 +35,8 @@ const MENU_WIDTH: f32 = 32.;
 /// Numa janela estreita as colunas saem, para o título continuar legível.
 const SHOWS_ADDED: Pixels = px(1024.);
 const SHOWS_RATING: Pixels = px(900.);
+/// O mesmo num widget estreito.
+const SHOWS_PROGRESS: Pixels = px(300.);
 
 pub fn type_icon(info: Option<&MediaType>) -> String {
     format!("icons/{}.svg", info.map_or("shapes", |info| &info.icon))
@@ -325,6 +327,64 @@ impl EntryView<'_> {
             .into_any_element()
     }
 
+    /// O menu de uma linha, que aparece com o mouse em cima dela.
+    fn row_menu(&self, cx: &mut Context<Shelf>) -> impl IntoElement {
+        let trigger = self.shortcut("actions", "icons/ellipsis.svg", 32., cx);
+        self.on_hover(ROW)
+            .w(px(MENU_WIDTH))
+            .flex_none()
+            .on_mouse_up(MouseButton::Left, stop)
+            .child(self.menu(trigger, Anchor::TopRight, cx))
+    }
+
+    /// A linha de um widget: a capa, o título e onde a pessoa está.
+    pub fn line(&self, width: Pixels, cx: &mut Context<Shelf>) -> AnyElement {
+        let entry = self.entry;
+        let control = (width >= SHOWS_PROGRESS && self.media_type.is_some()).then(|| {
+            let control = if self.counts() {
+                let color = cx.palette().ink;
+                self.counter(12., color, cx).into_any_element()
+            } else {
+                let status = self.status(12., cx.palette().faint, cx);
+                let centered = div().flex().justify_center().child(only(status));
+                centered.into_any_element()
+            };
+            fixed(PROGRESS_WIDTH).child(control)
+        });
+        div()
+            .id(self.key("entry"))
+            .group(ROW)
+            .relative()
+            .w_full()
+            .h(px(56.))
+            .flex()
+            .items_center()
+            .gap_3()
+            .aria_label(entry.title.clone())
+            .child(self.link(cx))
+            .child(cover(
+                &entry.title,
+                self.image.clone(),
+                size(px(36.), px(54.)),
+                RADIUS_SM,
+                12.,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(14.))
+                    .group_hover(ROW, |style| style.underline())
+                    .child(entry.title.clone()),
+            )
+            .children(control)
+            .child(self.row_menu(cx))
+            .test_support()
+            .into_any_element()
+    }
+
     pub fn row(&self, view: ViewMode, width: Pixels, cx: &mut Context<Shelf>) -> AnyElement {
         let palette = cx.palette();
         let entry = self.entry;
@@ -400,16 +460,7 @@ impl EntryView<'_> {
             .child(fixed(PROGRESS_WIDTH).when(self.counts(), |this| {
                 this.child(self.counter(12., palette.ink, cx))
             }))
-            .child(
-                self.on_hover(ROW)
-                    .w(px(MENU_WIDTH))
-                    .flex_none()
-                    .on_mouse_up(MouseButton::Left, stop)
-                    .child({
-                        let trigger = self.shortcut("actions", "icons/ellipsis.svg", 32., cx);
-                        self.menu(trigger, Anchor::TopRight, cx)
-                    }),
-            )
+            .child(self.row_menu(cx))
             .test_support()
             .into_any_element()
     }

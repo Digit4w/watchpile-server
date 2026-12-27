@@ -2,7 +2,7 @@
 //! painel, e o menu `⋯`.
 use super::entry::{EntryView, STATUSES};
 use super::piles::PilePicker;
-use super::shelf::Shelf;
+use super::shelf::{Event, Shelf};
 use crate::assets::icon;
 use crate::copy::{entry as copy, library};
 use crate::theme::ActivePalette as _;
@@ -69,6 +69,7 @@ impl Shelf {
             });
         let piles = (panel == Panel::Piles)
             .then(|| cx.new(|cx| PilePicker::menu(self.client.clone(), id, window, cx)));
+        self.close_piles(cx);
         self.open = Some(Open {
             id,
             panel,
@@ -76,6 +77,18 @@ impl Shelf {
             piles,
         });
         cx.notify();
+    }
+
+    /// O que se marcou no painel de pilhas já está gravado, e é ao sair dele que a tela
+    /// se refaz.
+    fn close_piles(&mut self, cx: &mut Context<Self>) {
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.panel == Panel::Piles)
+        {
+            cx.emit(Event::Piled);
+        }
     }
 
     pub fn entry(&self, id: i64) -> Option<&Entry> {
@@ -143,8 +156,8 @@ fn toggle(
             if *open {
                 this.show(id, panel, window, cx);
             } else if this.opened(id).is_some() {
-                this.open = None;
-                cx.notify();
+                this.close_piles(cx);
+                this.close_panel(cx);
             }
         });
     }

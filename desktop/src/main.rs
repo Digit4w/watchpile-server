@@ -10,6 +10,7 @@ mod assets;
 mod backend;
 mod client;
 mod copy;
+mod home;
 mod library;
 mod login;
 mod prefs;

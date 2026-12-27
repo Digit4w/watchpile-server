@@ -1,11 +1,11 @@
 //! `/library`: todas as obras de quem entrou.
 mod actions;
 pub mod entry;
-mod fit;
+pub mod fit;
 mod form;
 mod header;
 mod piles;
-mod shelf;
+pub mod shelf;
 pub mod title;
 
 use crate::client::{Client, Failure, Filters, Result};
@@ -86,7 +86,7 @@ impl Library {
                 }
                 shelf::Event::Removed(_) => this.count_one_less(cx),
                 shelf::Event::Stale => this.reload(Duration::ZERO, cx),
-                shelf::Event::Changed(_) | shelf::Event::Cover(_) => {}
+                shelf::Event::Changed { .. } | shelf::Event::Cover(_) | shelf::Event::Piled => {}
             }),
         ];
         let prefs = Prefs::load(&client.data_dir);
@@ -150,11 +150,11 @@ impl Library {
                         if whole {
                             this.total = Some(entries.len());
                         }
-                        this.shelf.update(cx, |shelf, _| {
+                        this.shelf.update(cx, |shelf, cx| {
                             if let Some(vocabulary) = vocabulary {
                                 shelf.vocabulary = Arc::new(vocabulary);
                             }
-                            shelf.entries = Some(entries);
+                            shelf.show_all(entries, cx);
                         });
                         this.failed = false;
                         // Outra lista começa do topo.
@@ -215,6 +215,14 @@ impl Library {
     fn count_one_less(&mut self, cx: &mut Context<Self>) {
         self.total = self.total.map(|total| total.saturating_sub(1));
         cx.notify();
+    }
+
+    /// A tela saiu da frente.
+    pub fn rest(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shelf.update(cx, |shelf, cx| {
+            shelf.close_panel(cx);
+            shelf.rest(window, cx);
+        });
     }
 
     /// Os tipos que se oferecem, com o do filtro entre eles.

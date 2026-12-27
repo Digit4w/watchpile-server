@@ -47,7 +47,13 @@ impl Vocabulary {
 pub enum Event {
     /// Alguém quer ver a obra. Vão junto os tipos que ela pode ter.
     Open(Box<Entry>, Vec<MediaType>),
-    Changed(Box<Entry>),
+    Changed {
+        entry: Box<Entry>,
+        /// O tipo ou o status mudou, e com ele os recortes em que a obra cabe.
+        moved: bool,
+    },
+    /// As pilhas de uma obra podem ter mudado.
+    Piled,
     /// A capa desta obra mudou.
     Cover(i64),
     Removed(i64),
@@ -84,6 +90,19 @@ impl Shelf {
             refreshing: HashSet::new(),
             open: None,
         }
+    }
+
+    /// Troca a lista inteira. O painel da obra que saiu dela não tem mais de quem falar.
+    pub fn show_all(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
+        self.entries = Some(entries);
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|open| self.entry(open.id).is_none())
+        {
+            self.open = None;
+        }
+        cx.notify();
     }
 
     pub fn len(&self) -> usize {
@@ -126,7 +145,12 @@ impl Shelf {
 
     /// O que esta tela gravou, e que as outras ainda não sabem.
     pub fn keep(&mut self, saved: Entry, cx: &mut Context<Self>) {
-        cx.emit(Event::Changed(Box::new(saved.clone())));
+        let held = self.entry(saved.id);
+        let moved = held.is_none_or(|held| {
+            (held.status, &held.media_type) != (saved.status, &saved.media_type)
+        });
+        let entry = Box::new(saved.clone());
+        cx.emit(Event::Changed { entry, moved });
         self.replace(saved, cx);
     }
 
@@ -265,6 +289,21 @@ impl Shelf {
             .map(|entry| self.view(entry, cx))
             .collect();
         views.chunks(columns).map(|row| draw(row, cx)).collect()
+    }
+
+    /// As cartas de uma fita, uma ao lado da outra.
+    pub fn strip(
+        &self,
+        visible: Range<usize>,
+        card: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        self.hold(visible.clone(), Some(card), window, cx);
+        self.entries.as_deref().unwrap_or_default()[visible]
+            .iter()
+            .map(|entry| self.view(entry, cx).card(card, false, cx))
+            .collect()
     }
 
     /// Uma obra por linha.
