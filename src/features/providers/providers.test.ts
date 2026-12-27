@@ -313,6 +313,29 @@ describe('POST /api/providers/{slug}/test', () => {
     expect(body.status).toBe(401)
   })
 
+  it('chaves novas do IGDB são testadas com um token delas', async () => {
+    const cookie = await signUpAdmin()
+    await patch(cookie, 'igdb', {
+      credentials: { client_id: 'antigo', client_secret: 'antigo' },
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input))
+      if (url.hostname !== 'id.twitch.tv') {
+        return new Response('[]', { status: 200 })
+      }
+      return url.searchParams.get('client_secret') === 'antigo'
+        ? Response.json({ access_token: 'tok', expires_in: 5_327_537 })
+        : new Response('{}', { status: 400 })
+    })
+
+    expect((await test(cookie, 'igdb')).body.ok).toBe(true)
+    // Com o token das antigas guardado, um par errado passava no teste.
+    const { body } = await test(cookie, 'igdb', {
+      credentials: { client_id: 'novo', client_secret: 'errado' },
+    })
+    expect(body.ok).toBe(false)
+  })
+
   it('distingue o provedor RECUSAR do provedor QUEBRAR', async () => {
     // 4xx e 5xx são fatos diferentes: um tem o que arrumar e o outro tem o que
     // esperar. Descoberto na tela rodando em 02/09/2026 — o Jikan devolve 504
@@ -1174,6 +1197,24 @@ describe('a auth por client-credentials', () => {
 
     expect(r.ok && r.results[0]?.year).toBe(2015)
   })
+
+  it.each([undefined, null, ''])(
+    'jogo sem data (%j) fica sem ano',
+    async (date) => {
+      const { impl } = engine([
+        { id: 1, name: 'Sem data', first_release_date: date },
+      ])
+
+      const r = await searchProvider({
+        provider: provider(COMPLETE),
+        binding: gameBinding(),
+        term: `sem-data-${date}`,
+        fetchImpl: impl,
+      })
+
+      expect(r.ok && r.results[0]?.year).toBeNull()
+    },
+  )
 })
 
 describe('o alcance do catch de rede', () => {

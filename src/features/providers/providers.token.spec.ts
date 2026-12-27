@@ -104,6 +104,18 @@ describe('a troca de token', () => {
     expect(calls).toHaveLength(2)
   })
 
+  it.each([{ clientId: 'outro-id' }, { clientSecret: 'outro-secret' }])(
+    'par diferente não reusa o token do anterior: %o',
+    async (changed) => {
+      const { impl, calls } = respond({ access_token: 'tok', expires_in: 9000 })
+
+      await tokenFor({ ...BASE, fetchImpl: impl })
+      await tokenFor({ ...BASE, ...changed, fetchImpl: impl })
+
+      expect(calls).toHaveLength(2)
+    },
+  )
+
   it('provedor que não anuncia validade NÃO é guardado', async () => {
     // Guardar sem saber até quando é escolher um número por conta própria, que
     // é o que a decisão do `timeout_ms` veio tirar do produto.

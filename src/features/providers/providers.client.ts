@@ -176,7 +176,9 @@ export function yearOf(
      * na coluna certa, sem erro nenhum. É o modo de falhar mais caro que existe,
      * e é por isso que o formato se declara em vez de se adivinhar.
      */
-    const seconds = typeof value === 'number' ? value : Number(asString(value))
+    const text = asString(value)
+    // `Number(null)` e `Number('')` são 0, e 0 é 1970: obra sem data ganharia ano.
+    const seconds = text ? Number(text) : Number.NaN
     if (!Number.isFinite(seconds)) {
       return null
     }
