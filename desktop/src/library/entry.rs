@@ -328,13 +328,15 @@ impl EntryView<'_> {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .bottom_0()
+                    // Um pixel além da carta: a borda da capa cai em fração de pixel e
+                    // apareceria como um fio embaixo.
+                    .bottom(px(-1.))
                     .flex()
                     .flex_col()
                     .gap_0p5()
                     .px_2()
                     .pt(px(if small { 24. } else { 32. }))
-                    .pb(px(if small { 6. } else { 8. }))
+                    .pb(px(if small { 7. } else { 9. }))
                     // Sólido até 35%: é o que segura o título sobre capa branca. E de
                     // canto reto: a base tem a cor da página, e arredondada deixaria
                     // um fio da capa no contorno.
