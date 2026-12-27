@@ -18,7 +18,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use watchpile_server::api::Details;
 
-const COVER: Size<Pixels> = size(px(200.), px(300.));
+pub const COVER: Size<Pixels> = size(px(200.), px(300.));
 
 fn heading(label: impl Into<SharedString>, cx: &App) -> Div {
     div()
@@ -71,6 +71,33 @@ fn facts(label: &'static str, rows: Vec<(String, String)>, cx: &App) -> Option<D
                     .child(div().min_w_0().truncate().child(value))
             }))
     })
+}
+
+/// Uma parte da página, com o que resume ela à direita do nome.
+pub fn section(title: impl Into<SharedString>, aside: Option<String>, cx: &App) -> Div {
+    let title = title.into();
+    div().flex().flex_col().gap_3().child(
+        div()
+            .flex()
+            .items_baseline()
+            .justify_between()
+            .gap_3()
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title),
+            )
+            .children(aside.map(|aside| {
+                div()
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(cx.palette().faint)
+                    .child(aside)
+            })),
+    )
 }
 
 /// Um número que se edita no lugar em que se lê, na largura do que está escrito.
@@ -498,7 +525,7 @@ impl Title {
             .children(theirs)
     }
 
-    fn about(&self, cx: &mut Context<Self>) -> Div {
+    fn about(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let palette = cx.palette();
         let details = self.details.as_ref();
         let info = self.info();
@@ -609,6 +636,8 @@ impl Title {
                     })),
             )
             .child(self.score(cx))
+            .children(self.groups(window, cx))
+            .children(self.units(window, cx))
     }
 }
 
@@ -645,7 +674,8 @@ impl Render for Title {
                 .into_any_element();
         }
         self.covers.update(cx, |covers, cx| {
-            covers.hold(std::slice::from_ref(&self.entry), COVER, window, cx);
+            let art = self.entry.art.as_deref();
+            covers.hold(art.map(|art| (self.entry.id, art)), COVER, window, cx);
         });
         div()
             .relative()
@@ -658,7 +688,7 @@ impl Render for Title {
                             .flex_none()
                             .gap_8()
                             .child(self.column(cx))
-                            .child(self.about(cx)),
+                            .child(self.about(window, cx)),
                     ),
             )
             .vertical_scrollbar(&self.scroll)

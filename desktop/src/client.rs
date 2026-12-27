@@ -5,11 +5,12 @@ use serde_json::{Value, json};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 use ureq::http::{Response, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Credentials, Details, Entry, History, Link, MediaType, Pile, Sort, Status, User, Visibility,
-    setup,
+    Credentials, Details, Entry, History, Link, MediaType, Pile, Sort, Status, Unit, Units, User,
+    Visibility, setup,
 };
 
 #[derive(Debug)]
@@ -32,6 +33,8 @@ pub type Result<T> = std::result::Result<T, Failure>;
 pub struct Client {
     origin: Arc<str>,
     agent: ureq::Agent,
+    /// Para as imagens que vêm direto do provedor, sem a sessão junto.
+    outside: ureq::Agent,
     session: Arc<Session>,
     /// Onde moram o banco, a sessão e as escolhas deste aparelho.
     pub data_dir: Arc<Path>,
@@ -61,6 +64,10 @@ impl Client {
         Self {
             origin: origin.into(),
             agent: config.into(),
+            outside: ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(30)))
+                .build()
+                .into(),
             session: Arc::new(Session::open(data_dir.join("session"))),
             data_dir: data_dir.into(),
         }
@@ -240,7 +247,19 @@ impl Client {
         self.delete(&format!("/api/entries/{id}"))
     }
 
+    /// As partes da obra. Sem grupo, a lista inteira.
+    pub fn units(&self, id: i64, group: Option<i64>) -> Result<Vec<Unit>> {
+        let group = group.map(|group| group.to_string()).unwrap_or_default();
+        let path = format!("/api/entries/{id}/units");
+        let units: Units = read(self.fetch(&path, [("group", &group)])?)?;
+        Ok(units.units)
+    }
+
+    /// Uma imagem do servidor, ou o endereço inteiro de uma do provedor.
     pub fn art(&self, path: &str) -> Result<Vec<u8>> {
+        if is_web(path) {
+            return Ok(self.outside.get(path).call()?.body_mut().read_to_vec()?);
+        }
         Ok(self.fetch(path, [])?.body_mut().read_to_vec()?)
     }
 }

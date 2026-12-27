@@ -14,14 +14,14 @@ use super::{
 };
 use crate::{App, log::Level};
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Unit {
-    number: i64,
-    title: Option<String>,
-    synopsis: Option<String>,
-    art: Option<String>,
-    date: Option<String>,
-    runtime: Option<i64>,
+    pub number: i64,
+    pub title: Option<String>,
+    pub synopsis: Option<String>,
+    pub art: Option<String>,
+    pub date: Option<String>,
+    pub runtime: Option<i64>,
 }
 
 fn read(item: &Value, map: &UnitMap, provider: &Provider) -> Option<Unit> {

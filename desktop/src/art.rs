@@ -4,9 +4,8 @@ use crate::client::Client;
 use anyhow::{Result, anyhow};
 use gpui_kit::*;
 use image::{DynamicImage, Frame, imageops::FilterType};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque, hash_map::Entry};
 use std::sync::Arc;
-use watchpile_server::api::Entry;
 
 /// A mesma fila de quatro do client web: capa que o servidor ainda não tem espera
 /// o provedor, e uma tela cheia delas não pode ocupar tudo.
@@ -20,7 +19,8 @@ enum Cover {
 
 pub struct Covers {
     client: Client,
-    covers: HashMap<i64, Cover>,
+    /// Cada imagem com o endereço de onde ela veio.
+    covers: HashMap<i64, (String, Cover)>,
     queue: VecDeque<(i64, String)>,
     active: usize,
     /// Em pixels de tela.
@@ -39,7 +39,7 @@ impl Covers {
     }
 
     pub fn image(&self, id: i64) -> Option<Arc<RenderImage>> {
-        match self.covers.get(&id)? {
+        match &self.covers.get(&id)?.1 {
             Cover::Ready(image) => Some(image.clone()),
             Cover::Waiting | Cover::Missing => None,
         }
@@ -47,16 +47,16 @@ impl Covers {
 
     /// A capa mudou no servidor: a próxima pintura pede de novo.
     pub fn forget(&mut self, id: i64, cx: &mut Context<Self>) {
-        if let Some(Cover::Ready(image)) = self.covers.remove(&id) {
+        if let Some((_, Cover::Ready(image))) = self.covers.remove(&id) {
             cx.drop_image(image, None);
         }
         cx.notify();
     }
 
     /// Passa a segurar exatamente estas capas, neste tamanho.
-    pub fn hold(
+    pub fn hold<'a>(
         &mut self,
-        entries: &[Entry],
+        wanted: impl IntoIterator<Item = (i64, &'a str)>,
         size: Size<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -64,29 +64,28 @@ impl Covers {
         let scale = window.scale_factor();
         let pixels = |length: Pixels| (f32::from(length) * scale).ceil() as u32;
         let size = (pixels(size.width), pixels(size.height));
-        let keep: HashSet<i64> = entries.iter().map(|entry| entry.id).collect();
+        let wanted: Vec<(i64, &str)> = wanted.into_iter().collect();
+        let paths: HashMap<i64, &str> = wanted.iter().copied().collect();
         let resized = self.size != size;
         self.size = size;
 
         let gone: Vec<i64> = self
             .covers
-            .keys()
-            .filter(|id| resized || !keep.contains(id))
-            .copied()
+            .iter()
+            .filter(|(id, (path, _))| resized || paths.get(id) != Some(&path.as_str()))
+            .map(|(id, _)| *id)
             .collect();
         for id in gone {
-            if let Some(Cover::Ready(image)) = self.covers.remove(&id) {
+            if let Some((_, Cover::Ready(image))) = self.covers.remove(&id) {
                 cx.drop_image(image, Some(window));
             }
         }
         self.queue.retain(|(id, _)| self.covers.contains_key(id));
 
-        for entry in entries {
-            if let Some(path) = &entry.art
-                && !self.covers.contains_key(&entry.id)
-            {
-                self.covers.insert(entry.id, Cover::Waiting);
-                self.queue.push_back((entry.id, path.clone()));
+        for (id, path) in wanted {
+            if let Entry::Vacant(place) = self.covers.entry(id) {
+                place.insert((path.to_owned(), Cover::Waiting));
+                self.queue.push_back((id, path.to_owned()));
             }
         }
         self.pump(cx);
@@ -99,14 +98,16 @@ impl Covers {
             };
             self.active += 1;
             let (client, size) = (self.client.clone(), self.size);
-            let work = cx.background_spawn(async move { load(&client, &path, size) });
+            let asked = path.clone();
+            let work = cx.background_spawn(async move { load(&client, &asked, size) });
             cx.spawn(async move |this, cx| {
                 let image = work.await;
                 this.update(cx, |this, cx| {
                     this.active -= 1;
                     // Saiu da tela, ou mudou de tamanho, enquanto baixava.
                     if this.size == size
-                        && let Some(cover) = this.covers.get_mut(&id)
+                        && let Some((held, cover)) = this.covers.get_mut(&id)
+                        && *held == path
                     {
                         *cover = image.map_or(Cover::Missing, Cover::Ready);
                         cx.notify();

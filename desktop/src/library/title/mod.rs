@@ -1,5 +1,6 @@
 //! `/library/:id`: uma obra da biblioteca. O que é da pessoa vem do banco e já está
 //! na tela quando ela abre. O que é do provedor chega depois.
+mod units;
 mod view;
 
 use super::actions::{Pick, progress_delta};
@@ -10,7 +11,10 @@ use crate::client::{Client, Failure, Result};
 use crate::copy::title as copy;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
+use units::Units;
 use watchpile_server::api::{Details, Entry, History, MediaType, Status};
 
 /// Quanto a nota espera depois da última tecla antes de se gravar.
@@ -60,6 +64,13 @@ pub struct Title {
     waiting: bool,
     history: Option<History>,
     covers: Entity<Covers>,
+    /// A temporada aberta. `None` na obra que não se divide.
+    group: Option<i64>,
+    units: Units,
+    units_task: Task<()>,
+    units_top: Rc<Cell<Pixels>>,
+    group_art: Entity<Covers>,
+    unit_art: Entity<Covers>,
     piles: Entity<PilePicker>,
     progress: Entity<InputState>,
     rating: Entity<InputState>,
@@ -87,7 +98,8 @@ impl Title {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let covers = cx.new(|_| Covers::new(client.clone()));
+        let [covers, group_art, unit_art] =
+            [(); 3].map(|()| cx.new(|_| Covers::new(client.clone())));
         let piles = cx.new(|cx| PilePicker::field(client.clone(), Some(entry.id), window, cx));
         let digits = |cx: &mut Context<Self>, window: &mut Window, hint: &'static str| {
             cx.new(|cx| {
@@ -113,6 +125,8 @@ impl Title {
         });
         let mut subscriptions = vec![
             cx.observe(&covers, |_, _, cx| cx.notify()),
+            cx.observe(&group_art, |_, _, cx| cx.notify()),
+            cx.observe(&unit_art, |_, _, cx| cx.notify()),
             cx.subscribe_in(&notes, window, |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.note_later(window, cx);
@@ -148,6 +162,12 @@ impl Title {
             details: None,
             history: None,
             covers,
+            group: None,
+            units: Units::Loading,
+            units_task: Task::ready(()),
+            units_top: Rc::default(),
+            group_art,
+            unit_art,
             piles,
             progress,
             rating,
@@ -274,7 +294,20 @@ impl Title {
             this.update(cx, |this, cx| {
                 this.waiting = false;
                 match details {
-                    Ok(details) => this.details = Some(details),
+                    Ok(details) => {
+                        if details.has_units {
+                            // Relida, a obra continua na temporada que estava aberta.
+                            let groups = &details.unit_groups;
+                            let open = groups.iter().any(|group| Some(group.number) == this.group);
+                            let group = if open {
+                                this.group
+                            } else {
+                                units::first(groups)
+                            };
+                            this.load_units(group, cx);
+                        }
+                        this.details = Some(details);
+                    }
                     Err(failure) => Self::failed(&failure, cx),
                 }
                 cx.notify();
