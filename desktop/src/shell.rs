@@ -6,7 +6,7 @@ use crate::home::{self, Home};
 use crate::library::title::{self, Found, Title, found};
 use crate::library::{self, Library};
 use crate::piles::page::{self, PilePage};
-use crate::piles::{self, Piles};
+use crate::piles::{self, Piles, Pins};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::pressable;
 use gpui_kit::component::Icon;
@@ -27,11 +27,12 @@ pub struct Shell {
     home: Entity<Home>,
     library: Entity<Library>,
     piles: Entity<Piles>,
+    pins: Entity<Pins>,
     /// As telas abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
-    _places: [Subscription; 3],
+    _places: [Subscription; 4],
 }
 
 /// Aonde a navegação leva.
@@ -77,7 +78,12 @@ impl Shell {
             cx.subscribe_in(&piles, window, |this, _, event, window, cx| match event {
                 piles::Event::SignedOut => cx.emit(LoggedOut),
                 piles::Event::Open(pile) => this.open_pile(pile.as_ref().clone(), window, cx),
+                piles::Event::Changed => this.repin(cx),
             });
+        let pins = cx.new(|cx| Pins::new(client.clone(), cx));
+        let from_pins = cx.subscribe_in(&pins, window, |this, _, piles::Open(pile), window, cx| {
+            this.open_pinned(pile, window, cx);
+        });
         let from_home = cx.subscribe_in(&home, window, |this, _, event, window, cx| {
             this.library.update(cx, |library, cx| match event {
                 home::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
@@ -110,9 +116,10 @@ impl Shell {
             home,
             library,
             piles,
+            pins,
             pages: Vec::new(),
             types: Vec::new(),
-            _places: [from_home, from_library, from_piles],
+            _places: [from_home, from_library, from_piles, from_pins],
         }
     }
 
@@ -128,6 +135,7 @@ impl Shell {
             });
             match event {
                 page::Event::SignedOut => cx.emit(LoggedOut),
+                page::Event::Edited => this.repin(cx),
                 page::Event::Closed => this.back(window, cx),
                 page::Event::Open(entry, types) => {
                     this.types = types.clone();
@@ -137,6 +145,25 @@ impl Shell {
             }
         });
         self.push(Page::Pile(page), listening, cx);
+    }
+
+    /// Uma pilha fixada se abre de qualquer lugar, e dela se volta para as pilhas.
+    fn open_pinned(&mut self, pile: &PileWithDetails, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((Page::Pile(open), _)) = self.pages.last()
+            && open.read(cx).id() == pile.pile.id
+        {
+            return;
+        }
+        self.go(Place::Piles, window, cx);
+        // A obra que estava aberta ainda vai avisar que se fecha.
+        let pile = pile.clone();
+        cx.defer_in(window, move |this, window, cx| {
+            this.open_pile(pile, window, cx);
+        });
+    }
+
+    fn repin(&self, cx: &mut Context<Self>) {
+        self.pins.update(cx, |pins, cx| pins.load(cx));
     }
 
     fn visit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,6 +217,7 @@ impl Shell {
             covered.rest(cx);
         }
         self.pages.push((page, listening));
+        self.repin(cx);
         cx.notify();
     }
 
@@ -205,6 +233,7 @@ impl Shell {
             page.rest(cx);
         }
         self.settle(cx);
+        self.repin(cx);
         cx.notify();
     }
 
@@ -240,6 +269,7 @@ impl Shell {
             Some((Page::Pile(_) | Page::Found(_), _)) => self.close(cx),
             None => self.settle(cx),
         }
+        self.repin(cx);
         cx.notify();
     }
 
@@ -383,7 +413,7 @@ impl Shell {
                     .child(self.destination(Place::Library, cx))
                     .child(self.destination(Place::Piles, cx)),
             )
-            .child(div().flex_1())
+            .child(div().flex_1().min_h_0().mt_6().child(self.pins.clone()))
             .child(
                 div()
                     .pt_2()

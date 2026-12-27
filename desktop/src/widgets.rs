@@ -32,7 +32,7 @@ pub fn pressable(
     enabled: bool,
     cx: &App,
 ) -> Pressable {
-    let ink = cx.palette().ink;
+    let (ink, surface) = (cx.palette().ink, cx.palette().surface);
     div()
         .id(id)
         .role(Role::Button)
@@ -41,20 +41,76 @@ pub fn pressable(
         .when(enabled, |this| {
             this.cursor_pointer()
                 .tab_index(0)
-                .focus_visible(move |style| style.shadow(ring(ink)))
+                .focus_visible(move |style| style.shadow(ring(ink, surface)))
         })
         .when(!enabled, |this| this.opacity(DISABLED))
         .test_support()
 }
 
-fn ring(ink: Hsla) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: ink.opacity(0.5),
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(3.),
-        inset: false,
-    }]
+/// O anel do foco pelo teclado. Ele vai por dentro: por fora, o GPUI pinta também o que
+/// está atrás de uma peça sem fundo, e ela apareceria inteira acesa. O traço escuro é o
+/// que se vê numa peça clara.
+fn ring(ink: Hsla, surface: Hsla) -> Vec<BoxShadow> {
+    [(surface, 4.), (ink, 2.)]
+        .map(|(color, width)| BoxShadow {
+            color,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(width),
+            inset: true,
+        })
+        .into()
+}
+
+/// O que só aparece com o mouse em cima do grupo, com o foco do teclado dentro, ou
+/// enquanto o painel que saiu dali está aberto. O `in_focus` do GPUI não serve: ele vale
+/// para quem está dentro da peça com foco, e não para quem a contém.
+#[derive(IntoElement)]
+pub struct Revealed {
+    id: ElementId,
+    content: Stateful<Div>,
+    held: bool,
+}
+
+pub fn revealed(id: impl Into<ElementId>, group: &'static str, held: bool) -> Revealed {
+    let id = id.into();
+    let content = div().id(id.clone()).when(!held, |this| {
+        this.opacity(0.)
+            .group_hover(group, |style| style.opacity(1.))
+    });
+    Revealed { id, content, held }
+}
+
+impl Styled for Revealed {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.content.style()
+    }
+}
+
+impl InteractiveElement for Revealed {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.content.interactivity()
+    }
+}
+
+impl ParentElement for Revealed {
+    fn extend(&mut self, children: impl IntoIterator<Item = AnyElement>) {
+        self.content.extend(children);
+    }
+}
+
+impl RenderOnce for Revealed {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = window
+            .use_keyed_state(self.id, cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let reached = window.last_input_was_keyboard() && focus.contains_focused(window, cx);
+        self.content
+            .track_focus(&focus)
+            .tab_stop(false)
+            .when(self.held || reached, |this| this.opacity(1.))
+    }
 }
 
 pub fn chip_tint(on: bool, cx: &App) -> Hsla {

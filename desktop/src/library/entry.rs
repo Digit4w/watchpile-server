@@ -6,7 +6,7 @@ use crate::assets::icon;
 use crate::copy::{entry as copy, library as columns};
 use crate::prefs::ViewMode;
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
-use crate::widgets::{Pressable, hint, menu_row, pressable};
+use crate::widgets::{Pressable, Revealed, hint, menu_row, pressable, revealed};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -217,16 +217,8 @@ impl EntryView<'_> {
 
     /// O que só aparece com o mouse em cima, com o foco dentro, ou enquanto o
     /// painel que saiu dali está aberto.
-    fn on_hover(&self, group: &'static str) -> Stateful<Div> {
-        div()
-            .id(self.key("shortcuts"))
-            .focusable()
-            .tab_stop(false)
-            .when(self.open.is_none(), |this| {
-                this.opacity(0.)
-                    .group_hover(group, |style| style.opacity(1.))
-                    .in_focus(|style| style.opacity(1.))
-            })
+    fn on_hover(&self, group: &'static str) -> Revealed {
+        revealed(self.key("shortcuts"), group, self.open.is_some())
     }
 
     fn shortcut(&self, name: &'static str, glyph: &'static str, at: f32, cx: &App) -> Button {
@@ -388,7 +380,7 @@ impl EntryView<'_> {
     }
 
     /// O menu de uma linha, que aparece com o mouse em cima dela.
-    fn row_menu(&self, cx: &mut Context<Shelf>) -> Stateful<Div> {
+    fn row_menu(&self, cx: &mut Context<Shelf>) -> Revealed {
         let trigger = self.shortcut("actions", "icons/ellipsis.svg", 32., cx);
         self.on_hover(ROW)
             .w(px(MENU_WIDTH))

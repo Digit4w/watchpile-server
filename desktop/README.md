@@ -28,13 +28,13 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | `/search/:provider/:id` | a mesma página, só com o que o provedor diz, e adicionar à biblioteca | |
 | `/` (Home) | os widgets de lista, grade e fita, com as ações das obras, reordenar as obras de cada um, e adicionar, configurar, arrastar, redimensionar e remover widgets | o widget de números, que também falta na web |
 | `/piles` | três modos, busca, ordenação, criar, editar com a capa, e apagar | |
-| `/piles/:id` | quatro modos, busca, tipo, ordenação, editar, apagar, tirar uma obra da pilha, e as ações das obras | adicionar obras, fixar a pilha, reordenar |
+| `/piles/:id` | quatro modos, busca, tipo, ordenação, editar, apagar, fixar na sidebar, adicionar e tirar obras, e as ações das obras | reordenar |
 | `/search` | | tudo |
 | `/notifications` | | tudo |
 | `/settings/*` | | tudo |
 | Janela | servidor embutido, sessão guardada, menu do macOS | recolher a sidebar, atualizar o app, servir o client web à rede, empacotar |
 
-A sidebar só mostra o destino que já existe aqui.
+A sidebar só mostra o destino que já existe aqui, e embaixo as pilhas fixadas.
 
 ## Como ele é organizado
 

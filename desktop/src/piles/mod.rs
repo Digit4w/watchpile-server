@@ -3,6 +3,7 @@ mod cover;
 mod form;
 mod header;
 pub mod page;
+mod pins;
 mod tile;
 
 use crate::art::Covers;
@@ -25,12 +26,16 @@ use std::time::Duration;
 use tile::{Menu, PileView, ROW_ART, cover_of};
 use watchpile_server::api::{PileSort, PileWithDetails};
 
+pub use pins::{Open, Pins};
+
 const PADDING: f32 = 32.;
 
 pub enum Event {
     /// A sessão caiu enquanto a tela estava aberta.
     SignedOut,
     Open(Box<PileWithDetails>),
+    /// Uma pilha mudou, ou acabou.
+    Changed,
 }
 
 pub struct Piles {
@@ -190,6 +195,7 @@ impl Piles {
                     piles.retain(|pile| pile.pile.id != id);
                 }
                 this.total = this.total.map(|total| total.saturating_sub(1));
+                cx.emit(Event::Changed);
                 cx.notify();
             })
             .ok();
@@ -231,6 +237,7 @@ impl Piles {
                 .update(cx, |covers, cx| covers.forget(saved.pile.id, cx));
             *pile = saved;
         }
+        cx.emit(Event::Changed);
         cx.notify();
     }
 
