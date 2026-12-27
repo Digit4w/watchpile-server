@@ -1,4 +1,5 @@
 //! `/library`: todas as obras de quem entrou.
+mod actions;
 mod entry;
 mod fit;
 mod header;
@@ -10,6 +11,7 @@ use crate::prefs::{Prefs, ViewMode};
 use crate::shell::SIDEBAR;
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::notice;
+use actions::Open;
 use entry::{EntryView, column_labels};
 use fit::Grid;
 use gpui_kit::component::button::Button;
@@ -30,8 +32,6 @@ const TYPING: Duration = Duration::from_millis(250);
 /// O esqueleto só aparece se a resposta demorar, e aí fica o bastante para ser visto.
 const SKELETON_AFTER: Duration = Duration::from_millis(200);
 const SKELETON_FOR: Duration = Duration::from_millis(300);
-/// Abaixo desta largura de janela a coluna `Added` sai das listas.
-const WIDE: Pixels = px(1024.);
 
 /// A sessão caiu enquanto a tela estava aberta.
 pub struct SignedOut;
@@ -55,6 +55,9 @@ pub struct Library {
     skeleton: bool,
     /// As obras com uma escrita no ar.
     saving: HashSet<i64>,
+    /// As que estão sendo relidas no provedor, o que leva segundos.
+    refreshing: HashSet<i64>,
+    open: Option<Open>,
     scroll: UniformListScrollHandle,
     loading: Task<()>,
     _subscriptions: [Subscription; 2],
@@ -93,6 +96,8 @@ impl Library {
             failed: false,
             skeleton: false,
             saving: HashSet::new(),
+            refreshing: HashSet::new(),
+            open: None,
             scroll: UniformListScrollHandle::new(),
             loading: Task::ready(()),
             _subscriptions: subscriptions,
@@ -107,6 +112,7 @@ impl Library {
         let (client, filters, sort) = (self.client.clone(), self.filters.clone(), self.sort);
         let vocabulary = self.types.is_empty();
         self.failed = false;
+        self.open = None;
         self.loading = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let whole = !filters.any();
@@ -184,6 +190,7 @@ impl Library {
         self.prefs.library_view = view;
         self.prefs.save(&self.client.data_dir);
         self.scroll = UniformListScrollHandle::new();
+        self.open = None;
         cx.notify();
     }
 
@@ -205,14 +212,66 @@ impl Library {
             this.update(cx, |this, cx| {
                 this.saving.remove(&id);
                 match saved {
-                    Ok(saved) => {
-                        let mut entries = this.entries.iter_mut().flatten();
-                        if let Some(entry) = entries.find(|entry| entry.id == id) {
-                            *entry = saved;
-                        }
-                    }
+                    Ok(saved) => this.replace(saved),
                     // O que está na tela não é o que o servidor tem.
                     Err(_) => this.reload(Duration::ZERO, cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn replace(&mut self, saved: Entry) {
+        let mut entries = self.entries.iter_mut().flatten();
+        if let Some(entry) = entries.find(|entry| entry.id == saved.id) {
+            *entry = saved;
+        }
+    }
+
+    /// Provedor fora do ar não muda a obra: ela fica como estava.
+    fn refresh(&mut self, id: i64, cx: &mut Context<Self>) {
+        if !self.refreshing.insert(id) {
+            return;
+        }
+        let client = self.client.clone();
+        let asking = cx.background_spawn(async move { client.refresh(id) });
+        cx.spawn(async move |this, cx| {
+            let fresh = asking.await;
+            this.update(cx, |this, cx| {
+                this.refreshing.remove(&id);
+                if let Ok(fresh) = fresh {
+                    this.replace(fresh);
+                    this.covers.update(cx, |covers, cx| covers.forget(id, cx));
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Tira a obra da lista sem pedir a lista de novo: o resto não se mexe.
+    fn remove(&mut self, id: i64, cx: &mut Context<Self>) {
+        if !self.saving.insert(id) {
+            return;
+        }
+        let client = self.client.clone();
+        let removing = cx.background_spawn(async move { client.remove(id) });
+        cx.spawn(async move |this, cx| {
+            let removed = removing.await;
+            this.update(cx, |this, cx| {
+                this.saving.remove(&id);
+                if removed.is_err() {
+                    return this.reload(Duration::ZERO, cx);
+                }
+                this.open = None;
+                this.total = this.total.map(|total| total.saturating_sub(1));
+                if let Some(entries) = &mut this.entries {
+                    entries.retain(|entry| entry.id != id);
                 }
                 cx.notify();
             })
@@ -280,16 +339,17 @@ impl Library {
                 image: covers.image(entry.id),
                 media_type: self.info(&entry.media_type),
                 saving: self.saving.contains(&entry.id),
+                open: self.opened(entry.id),
             })
             .collect();
         let Some(grid) = grid else {
-            let wide = window.viewport_size().width >= WIDE;
+            let width = window.viewport_size().width;
             return visible
                 .iter()
                 .map(|entry| {
                     div()
                         .px(px(PADDING))
-                        .child(entry.row(self.view, wide, cx))
+                        .child(entry.row(self.view, width, cx))
                         .into_any_element()
                 })
                 .collect();
@@ -369,7 +429,7 @@ impl Render for Library {
                 covers.hold(&[], Size::default(), window, cx);
             });
         }
-        let wide = window.viewport_size().width >= WIDE;
+        let width = window.viewport_size().width;
         div()
             .size_full()
             .flex()
@@ -391,7 +451,7 @@ impl Render for Library {
                             div()
                                 .px(px(PADDING))
                                 .pb_1()
-                                .child(column_labels(self.view, wide, cx)),
+                                .child(column_labels(self.view, width, cx)),
                         )
                     })
                     .when(listing, |this| {

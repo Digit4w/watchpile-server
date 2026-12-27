@@ -1,5 +1,6 @@
 //! A carta e a linha de uma obra.
 use super::Library;
+use super::actions::Panel;
 use crate::assets::icon;
 use crate::copy::{entry as copy, library as columns};
 use crate::prefs::ViewMode;
@@ -24,11 +25,16 @@ pub const STATUSES: [Status; 5] = [
 ];
 
 const CARD: &str = "entry-card";
+const ROW: &str = "entry-row";
 
 const STATUS_WIDTH: f32 = 96.;
 const ADDED_WIDTH: f32 = 96.;
 const RATING_WIDTH: f32 = 48.;
 const PROGRESS_WIDTH: f32 = 144.;
+const MENU_WIDTH: f32 = 32.;
+/// Numa janela estreita as colunas saem, para o título continuar legível.
+const SHOWS_ADDED: Pixels = px(1024.);
+const SHOWS_RATING: Pixels = px(900.);
 
 pub fn type_icon(info: Option<&MediaType>) -> String {
     format!("icons/{}.svg", info.map_or("shapes", |info| &info.icon))
@@ -40,10 +46,12 @@ pub struct EntryView<'a> {
     /// `None` enquanto o vocabulário não chegou.
     pub media_type: Option<&'a MediaType>,
     pub saving: bool,
+    /// O painel desta obra que está aberto.
+    pub open: Option<Panel>,
 }
 
 impl EntryView<'_> {
-    fn key(&self, name: &'static str) -> ElementId {
+    pub fn key(&self, name: &'static str) -> ElementId {
         (name, self.entry.id as usize).into()
     }
 
@@ -184,6 +192,61 @@ impl EntryView<'_> {
             })
     }
 
+    /// O que só aparece com o mouse em cima, com o foco dentro, ou enquanto o
+    /// painel que saiu dali está aberto.
+    fn on_hover(&self, group: &'static str) -> Stateful<Div> {
+        div()
+            .id(self.key("shortcuts"))
+            .focusable()
+            .tab_stop(false)
+            .when(self.open.is_none(), |this| {
+                this.opacity(0.)
+                    .group_hover(group, |style| style.opacity(1.))
+                    .in_focus(|style| style.opacity(1.))
+            })
+    }
+
+    fn shortcut(&self, name: &'static str, glyph: &'static str, at: f32, cx: &App) -> Button {
+        let palette = cx.palette();
+        Button::new(self.key(name))
+            .ghost()
+            .size(px(at))
+            .p_0()
+            .child(icon(glyph, 14., palette.ink))
+    }
+
+    /// Os atalhos por cima da capa. A compacta só tem lugar para o menu.
+    fn shortcuts(&self, small: bool, cx: &mut Context<Library>) -> AnyElement {
+        let palette = cx.palette();
+        if small {
+            let trigger = self.shortcut("actions", "icons/ellipsis.svg", 28., cx);
+            return self
+                .on_hover(CARD)
+                .absolute()
+                .top_1p5()
+                .left_1p5()
+                .rounded(RADIUS_SM)
+                .bg(palette.glass)
+                .child(self.menu(trigger, Anchor::TopCenter, cx))
+                .into_any_element();
+        }
+        let round = |button: Button| button.rounded(px(16.)).bg(palette.glass);
+        let pencil = round(self.shortcut("tracking", "icons/pencil.svg", 32., cx));
+        let more = round(self.shortcut("actions", "icons/ellipsis.svg", 32., cx));
+        self.on_hover(CARD)
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .rounded(RADIUS_MD)
+            .bg(palette.surface.opacity(0.4))
+            .child(self.tracking(pencil, cx))
+            .child(self.menu(more, Anchor::TopCenter, cx))
+            .into_any_element()
+    }
+
     pub fn card(&self, at: Size<Pixels>, small: bool, cx: &mut Context<Library>) -> AnyElement {
         let palette = cx.palette();
         let entry = self.entry;
@@ -236,6 +299,7 @@ impl EntryView<'_> {
             .rounded(RADIUS_MD)
             .aria_label(entry.title.clone())
             .child(self.art(at, RADIUS_MD, if small { 24. } else { 30. }, cx))
+            .child(self.shortcuts(small, cx))
             .child(
                 div()
                     .absolute()
@@ -296,12 +360,13 @@ impl EntryView<'_> {
             .into_any_element()
     }
 
-    pub fn row(&self, view: ViewMode, wide: bool, cx: &mut Context<Library>) -> AnyElement {
+    pub fn row(&self, view: ViewMode, width: Pixels, cx: &mut Context<Library>) -> AnyElement {
         let palette = cx.palette();
         let entry = self.entry;
         let compact = view == ViewMode::CompactList;
         div()
             .id(self.key("entry"))
+            .group(ROW)
             .w_full()
             .h(px(if compact { 36. } else { 56. }))
             .flex()
@@ -332,31 +397,37 @@ impl EntryView<'_> {
                         .child(self.status(12., palette.faint, cx)),
                 ),
             )
-            .when(wide, |this| {
+            .when(width >= SHOWS_ADDED, |this| {
                 this.child(
                     fixed(ADDED_WIDTH)
                         .text_color(palette.faint)
                         .child(added(&entry.created_at)),
                 )
             })
-            .child(
-                fixed(RATING_WIDTH)
-                    .id(self.key("rating"))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .text_color(palette.muted)
-                    .when_some(entry.rating, |this, rating| {
-                        this.role(Role::Label)
-                            .aria_label(copy::rating(rating))
-                            .when(!compact, |this| {
-                                this.child(icon("rating.svg", 9., palette.muted))
-                            })
-                            .child(format!("{rating:.1}"))
-                    }),
-            )
+            .when(width >= SHOWS_RATING, |this| {
+                this.child(
+                    fixed(RATING_WIDTH)
+                        .id(self.key("rating"))
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .text_color(palette.muted)
+                        .when_some(entry.rating, |this, rating| {
+                            this.role(Role::Label)
+                                .aria_label(copy::rating(rating))
+                                .when(!compact, |this| {
+                                    this.child(icon("rating.svg", 9., palette.muted))
+                                })
+                                .child(format!("{rating:.1}"))
+                        }),
+                )
+            })
             .child(fixed(PROGRESS_WIDTH).when(self.counts(), |this| {
                 this.child(self.counter(12., palette.ink, cx))
+            }))
+            .child(self.on_hover(ROW).w(px(MENU_WIDTH)).flex_none().child({
+                let trigger = self.shortcut("actions", "icons/ellipsis.svg", 32., cx);
+                self.menu(trigger, Anchor::TopRight, cx)
             }))
             .test_support()
             .into_any_element()
@@ -368,7 +439,7 @@ fn fixed(width: f32) -> Div {
 }
 
 /// Os rótulos das colunas das duas listas, nas mesmas larguras das linhas.
-pub fn column_labels(view: ViewMode, wide: bool, cx: &App) -> impl IntoElement {
+pub fn column_labels(view: ViewMode, width: Pixels, cx: &App) -> impl IntoElement {
     let palette = cx.palette();
     let label = |width: f32| fixed(width).text_size(px(11.));
     // O ícone do tipo, e a capa quando há.
@@ -391,15 +462,19 @@ pub fn column_labels(view: ViewMode, wide: bool, cx: &App) -> impl IntoElement {
         .child(label(lead))
         .child(div().flex_1().child(columns::COLUMN_TITLE))
         .child(label(STATUS_WIDTH).child(columns::COLUMN_STATUS))
-        .when(wide, |this| {
+        .when(width >= SHOWS_ADDED, |this| {
             this.child(label(ADDED_WIDTH).child(columns::COLUMN_ADDED))
         })
-        .child(label(RATING_WIDTH).child(columns::COLUMN_RATING))
+        .when(width >= SHOWS_RATING, |this| {
+            this.child(label(RATING_WIDTH).child(columns::COLUMN_RATING))
+        })
         .child(
             label(PROGRESS_WIDTH)
                 .text_center()
                 .child(columns::COLUMN_PROGRESS),
         )
+        // O menu só aparece com o mouse em cima, e o lugar dele fica.
+        .child(label(MENU_WIDTH))
 }
 
 /// "Aug 12, 2026", no fuso de quem lê.

@@ -250,6 +250,75 @@ fn moves_an_entry_without_reordering_the_list(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn sets_the_exact_progress_from_the_card(cx: &mut TestAppContext) {
+    let dir = TempDir::new("exact");
+    let (backend, client) = signed_in(&dir, cx);
+    let entry = add(&client, "anime", "Frieren", Some(28));
+    let window = open(&backend, cx);
+    let progress = || client.entries(&Filters::default(), Sort::Title).unwrap()[0].progress;
+
+    update(window, cx, |window, cx| {
+        window.click(("tracking", entry), cx)
+    });
+    update(window, cx, |window, cx| {
+        window.click("target", cx);
+        window.press("secondary-a", cx);
+        window.input("40", cx);
+        window.press("enter", cx);
+    });
+    // Passa do total, então nada foi gravado.
+    assert_eq!(progress(), 0);
+    update(window, cx, |window, cx| {
+        window.press("secondary-a", cx);
+        window.input("12", cx);
+    });
+    update(window, cx, |window, cx| window.click("save-target", cx));
+    assert_eq!(progress(), 12);
+    update(window, cx, |window, cx| {
+        window.click(("set-status", Status::Completed as usize), cx);
+    });
+    let entries = client.entries(&Filters::default(), Sort::Title).unwrap();
+    assert_eq!(entries[0].status, Status::Completed);
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn removes_an_entry_only_after_confirming(cx: &mut TestAppContext) {
+    let dir = TempDir::new("remove");
+    let (backend, client) = signed_in(&dir, cx);
+    let gone = add(&client, "anime", "Frieren", Some(28));
+    let kept = add(&client, "manga", "Berserk", None);
+    let window = open(&backend, cx);
+
+    update(window, cx, |window, cx| window.click(("actions", gone), cx));
+    // Sem provedor não há o que reler, e o clique não faz nada.
+    update(window, cx, |window, cx| window.click("refresh", cx));
+    update(window, cx, |window, cx| window.click("remove", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("remove").is_none());
+        window.click("cancel", cx);
+    });
+    assert_eq!(
+        client
+            .entries(&Filters::default(), Sort::Title)
+            .unwrap()
+            .len(),
+        2
+    );
+    update(window, cx, |window, cx| window.click("remove", cx));
+    update(window, cx, |window, cx| window.click("confirm-remove", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(count(window), "1 title");
+        assert!(window.try_find(("entry", gone)).is_none());
+        assert!(window.find(("entry", kept)).visible());
+        assert!(window.try_find("confirm-remove").is_none());
+    });
+    let entries = client.entries(&Filters::default(), Sort::Title).unwrap();
+    assert_eq!(entries.len(), 1);
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
 fn remembers_how_the_library_is_shown(cx: &mut TestAppContext) {
     let dir = TempDir::new("view");
     let (backend, client) = signed_in(&dir, cx);

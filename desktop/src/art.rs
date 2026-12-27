@@ -45,6 +45,14 @@ impl Covers {
         }
     }
 
+    /// A capa mudou no servidor: a próxima pintura pede de novo.
+    pub fn forget(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Some(Cover::Ready(image)) = self.covers.remove(&id) {
+            cx.drop_image(image, None);
+        }
+        cx.notify();
+    }
+
     /// Passa a segurar exatamente estas capas, neste tamanho.
     pub fn hold(
         &mut self,
