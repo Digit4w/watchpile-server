@@ -48,3 +48,86 @@ pub mod login {
     pub const INVALID: &str = "Incorrect username or password.";
     pub const BROKEN: &str = "Couldn't reach the server. Try again.";
 }
+
+pub mod error {
+    pub const TITLE: &str = "Something went wrong";
+    pub const BODY: &str = "Your library couldn't be read. Try again — if it keeps happening, the log has the details.";
+    pub const RETRY: &str = "Try again";
+}
+
+pub mod entry {
+    use watchpile_server::api::Status;
+
+    pub const DECREASE: &str = "Decrease progress";
+    pub const INCREASE: &str = "Increase progress";
+
+    pub fn rating(value: f64) -> String {
+        format!("Rating {value:.1}")
+    }
+
+    pub const fn status(status: Status) -> &'static str {
+        match status {
+            Status::Watching => "Watching",
+            Status::Completed => "Completed",
+            Status::Dropped => "Dropped",
+            Status::Planned => "Planned",
+            Status::OnHold => "On hold",
+        }
+    }
+}
+
+pub mod library {
+    use crate::prefs::ViewMode;
+    use watchpile_server::api::Sort;
+
+    pub const SEARCH: &str = "Search in Library";
+    pub const ALL: &str = "All";
+    pub const ANY_STATUS: &str = "Any status";
+    pub const ANY_TYPE: &str = "Any type";
+    pub const CLEAR_STATUS: &str = "Clear status filter";
+    pub const MENU: &str = "Sort and view";
+    pub const BACK: &str = "Back";
+    pub const STATUS: &str = "Status";
+    pub const MEDIA_TYPE: &str = "Media type";
+    pub const SORT_BY: &str = "Sort by";
+    pub const VIEW_AS: &str = "View as";
+
+    pub const COLUMN_TITLE: &str = "TITLE";
+    pub const COLUMN_STATUS: &str = "STATUS";
+    pub const COLUMN_ADDED: &str = "ADDED";
+    pub const COLUMN_RATING: &str = "RATING";
+    pub const COLUMN_PROGRESS: &str = "PROGRESS";
+
+    pub const EMPTY: &str = "Your library is empty";
+    pub const EMPTY_BODY: &str = "Everything you track lives here.";
+    pub const NO_MATCH: &str = "No titles match";
+    pub const NO_MATCH_BODY: &str =
+        "Nothing in your library fits this filter. Try another type or status.";
+    pub const CLEAR: &str = "Clear filters";
+
+    pub fn count(total: usize) -> String {
+        format!("{total} {}", if total == 1 { "title" } else { "titles" })
+    }
+
+    pub fn count_filtered(showing: usize, total: usize) -> String {
+        format!("{showing} of {}", count(total))
+    }
+
+    pub const fn view(view: ViewMode) -> &'static str {
+        match view {
+            ViewMode::CompactList => "Compact list",
+            ViewMode::List => "List",
+            ViewMode::CompactGrid => "Compact grid",
+            ViewMode::Grid => "Grid",
+        }
+    }
+
+    pub const fn sort(sort: Sort) -> &'static str {
+        match sort {
+            Sort::Updated => "Recently updated",
+            Sort::Added => "Recently added",
+            Sort::Title => "Title A–Z",
+            Sort::Rating => "Rating",
+        }
+    }
+}

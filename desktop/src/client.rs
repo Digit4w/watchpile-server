@@ -1,11 +1,13 @@
 //! O cliente HTTP. As rotas são as mesmas do client web.
 use anyhow::anyhow;
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use ureq::http::{Response, header};
-use watchpile_server::api::{Credentials, User, setup};
+use ureq::{RequestBuilder, typestate::WithBody};
+use watchpile_server::api::{Credentials, Entry, MediaType, Sort, Status, User, Visibility, setup};
 
 #[derive(Debug)]
 pub enum Failure {
@@ -28,6 +30,22 @@ pub struct Client {
     origin: Arc<str>,
     agent: ureq::Agent,
     session: Arc<Session>,
+    /// Onde moram o banco, a sessão e as escolhas deste aparelho.
+    pub data_dir: Arc<Path>,
+}
+
+/// O recorte da biblioteca que está na tela.
+#[derive(Clone, Default, PartialEq)]
+pub struct Filters {
+    pub search: String,
+    pub media_type: Option<String>,
+    pub status: Option<Status>,
+}
+
+impl Filters {
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
 }
 
 impl Client {
@@ -41,20 +59,41 @@ impl Client {
             origin: origin.into(),
             agent: config.into(),
             session: Arc::new(Session::open(data_dir.join("session"))),
+            data_dir: data_dir.into(),
         }
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
+        read(self.fetch(path, [])?)
+    }
+
+    fn fetch<const N: usize>(
+        &self,
+        path: &str,
+        query: [(&str, &str); N],
+    ) -> Result<Response<ureq::Body>> {
         let request = self.agent.get(format!("{}{path}", self.origin));
-        read(
+        accepted(
             request
+                .query_pairs(query.into_iter().filter(|(_, value)| !value.is_empty()))
                 .header(header::COOKIE, self.session.cookie())
                 .call()?,
         )
     }
 
     fn post(&self, path: &str, body: impl Serialize) -> Result<Response<ureq::Body>> {
-        let request = self.agent.post(format!("{}{path}", self.origin));
+        self.send(self.agent.post(format!("{}{path}", self.origin)), body)
+    }
+
+    fn patch(&self, path: &str, body: impl Serialize) -> Result<Response<ureq::Body>> {
+        self.send(self.agent.patch(format!("{}{path}", self.origin)), body)
+    }
+
+    fn send(
+        &self,
+        request: RequestBuilder<WithBody>,
+        body: impl Serialize,
+    ) -> Result<Response<ureq::Body>> {
         accepted(
             request
                 .header(header::COOKIE, self.session.cookie())
@@ -100,6 +139,53 @@ impl Client {
             Ok(_) | Err(Failure::Refused(401)) => Ok(self.session.forget()?),
             Err(failure) => Err(failure),
         }
+    }
+
+    pub fn media_types(&self) -> Result<Vec<MediaType>> {
+        self.get("/api/media-types")
+    }
+
+    pub fn visibility(&self) -> Result<Visibility> {
+        self.get("/api/preferences/media-types")
+    }
+
+    pub fn entries(&self, filters: &Filters, sort: Sort) -> Result<Vec<Entry>> {
+        read(self.fetch(
+            "/api/entries",
+            [
+                ("q", filters.search.trim()),
+                ("mediaType", filters.media_type.as_deref().unwrap_or("")),
+                ("status", &filters.status.map(word).unwrap_or_default()),
+                ("sort", &word(sort)),
+            ],
+        )?)
+    }
+
+    #[cfg(test)]
+    pub fn add_entry(&self, entry: Value) -> Result<Entry> {
+        read(self.post("/api/entries", entry)?)
+    }
+
+    pub fn add_progress(&self, id: i64, delta: i64) -> Result<Entry> {
+        let path = format!("/api/entries/{id}/progress");
+        read(self.post(&path, json!({ "delta": delta }))?)
+    }
+
+    pub fn set_status(&self, id: i64, status: Status) -> Result<Entry> {
+        let path = format!("/api/entries/{id}");
+        read(self.patch(&path, json!({ "status": status }))?)
+    }
+
+    pub fn art(&self, path: &str) -> Result<Vec<u8>> {
+        Ok(self.fetch(path, [])?.body_mut().read_to_vec()?)
+    }
+}
+
+/// Um valor do contrato como ele vai na URL.
+fn word(value: impl Serialize) -> String {
+    match json!(value) {
+        Value::String(word) => word,
+        other => other.to_string(),
     }
 }
 

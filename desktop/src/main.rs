@@ -5,15 +5,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod art;
 mod assets;
 mod backend;
 mod client;
 mod copy;
+mod library;
 mod login;
+mod prefs;
 mod shell;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod widgets;
 
 use app::{Broken, Watchpile};
 use backend::Backend;

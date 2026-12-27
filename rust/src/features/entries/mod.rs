@@ -10,7 +10,10 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post, put},
 };
-use rusqlite::{Connection, OptionalExtension, Row, ToSql, types::Assign};
+use rusqlite::{
+    Connection, OptionalExtension, Row, ToSql,
+    types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -47,22 +50,22 @@ pub fn router() -> Router<App> {
 }
 
 /// Uma obra sem dizer de quem ela é.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub id: i64,
-    media_type: String,
-    title: String,
-    status: String,
-    rating: Option<f64>,
-    notes: Option<String>,
-    progress: i64,
-    total: Option<i64>,
-    time_spent: Option<i64>,
-    created_at: String,
-    updated_at: String,
+    pub media_type: String,
+    pub title: String,
+    pub status: Status,
+    pub rating: Option<f64>,
+    pub notes: Option<String>,
+    pub progress: i64,
+    pub total: Option<i64>,
+    pub time_spent: Option<i64>,
+    pub created_at: String,
+    pub updated_at: String,
     /// O endereço da arte, quando a obra tem vínculo de onde tirá-la.
-    art: Option<String>,
+    pub art: Option<String>,
 }
 
 impl Entry {
@@ -122,7 +125,7 @@ fn require(connection: &Connection, id: i64, user_id: i64) -> Result<()> {
     }
 }
 
-#[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
     Watching,
@@ -146,9 +149,22 @@ impl ToSql for Status {
     }
 }
 
-#[derive(Deserialize, Default, Clone, Copy)]
+impl FromSql for Status {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        Ok(match value.as_str()? {
+            "watching" => Self::Watching,
+            "completed" => Self::Completed,
+            "dropped" => Self::Dropped,
+            "planned" => Self::Planned,
+            "on-hold" => Self::OnHold,
+            _ => return Err(FromSqlError::InvalidType),
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum Sort {
+pub enum Sort {
     #[default]
     Updated,
     Added,

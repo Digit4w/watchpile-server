@@ -31,8 +31,8 @@ pub fn router() -> Router<App> {
 
 /// O que está ESCONDIDO: tipo criado depois nasce visível para todo mundo.
 #[derive(Serialize, Deserialize)]
-struct Visibility {
-    hidden: Vec<String>,
+pub struct Visibility {
+    pub hidden: Vec<String>,
 }
 
 impl Validate for Visibility {
