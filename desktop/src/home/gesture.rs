@@ -14,15 +14,6 @@ const NEW: (i64, i64) = (6, 4);
 /// O que o GPUI carrega durante um arrasto. O gesto mesmo mora na Home.
 pub struct Held;
 
-/// O que se desenha sob o ponteiro quando é o próprio widget que o segue.
-pub struct Nothing;
-
-impl Render for Nothing {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        Empty
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub enum Grip {
     Move,

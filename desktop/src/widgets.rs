@@ -15,6 +15,15 @@ use std::time::Duration;
 /// Fora dos testes é só o `Stateful<Div>`.
 pub type Pressable = ObservedElement<Stateful<Div>>;
 
+/// O que se desenha sob o ponteiro quando é a própria peça que o segue.
+pub struct Nothing;
+
+impl Render for Nothing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
 /// Uma área que se aperta, com o mouse ou pelo teclado. O desenho é de quem usa.
 pub fn pressable(
     id: impl Into<ElementId>,
@@ -351,6 +360,36 @@ pub fn panel(width: Pixels, title: &'static str, subtitle: &'static str, cx: &Ap
                         .child(subtitle),
                 ),
         )
+}
+
+/// O que explica um campo, embaixo dele.
+pub fn fine_print(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_size(px(12.))
+        .text_color(cx.palette().faint)
+        .child(text.into())
+}
+
+/// Um campo de formulário, com o nome em cima.
+pub fn field(label: impl Into<SharedString>, cx: &App) -> Div {
+    div().flex().flex_col().gap_2().child(
+        div()
+            .text_size(px(12.))
+            .text_color(cx.palette().muted)
+            .child(label.into()),
+    )
+}
+
+/// O que deu errado, dito no campo.
+pub fn field_error(id: &'static str, text: &'static str, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id(id)
+        .role(Role::Alert)
+        .aria_label(text)
+        .text_size(px(12.))
+        .text_color(cx.palette().danger)
+        .child(text)
+        .test_support()
 }
 
 /// O que deu errado ao gravar um formulário.

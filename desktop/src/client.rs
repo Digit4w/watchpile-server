@@ -146,14 +146,13 @@ impl Client {
         self.send(self.agent.patch(format!("{}{path}", self.origin)), body)
     }
 
-    fn delete(&self, path: &str) -> Result<()> {
+    fn delete(&self, path: &str) -> Result<Response<ureq::Body>> {
         let request = self.agent.delete(format!("{}{path}", self.origin));
         accepted(
             request
                 .header(header::COOKIE, self.session.cookie())
                 .call()?,
-        )?;
-        Ok(())
+        )
     }
 
     fn send(
@@ -278,6 +277,7 @@ impl Client {
     /// Só o vínculo sai: o que a pessoa registrou fica.
     pub fn unlink(&self, id: i64, provider: &str) -> Result<()> {
         self.delete(&format!("/api/entries/{id}/links/{}", encode(provider)))
+            .map(drop)
     }
 
     /// De qual dos vínculos a obra fala.
@@ -318,7 +318,7 @@ impl Client {
     }
 
     pub fn remove_widget(&self, id: i64) -> Result<()> {
-        self.delete(&format!("/api/home-widgets/{id}"))
+        self.delete(&format!("/api/home-widgets/{id}")).map(drop)
     }
 
     pub fn widget_entries(&self, id: i64) -> Result<Vec<Entry>> {
@@ -342,8 +342,28 @@ impl Client {
         read(self.fetch("/api/piles", query)?)
     }
 
+    pub fn edit_pile(&self, id: i64, changes: Value) -> Result<PileWithDetails> {
+        read(self.patch(&format!("/api/piles/{id}"), changes)?)
+    }
+
+    pub fn set_pile_cover(&self, id: i64, image: &[u8], kind: &str) -> Result<PileWithDetails> {
+        let request = self
+            .agent
+            .put(format!("{}/api/piles/{id}/cover", self.origin));
+        read(
+            request
+                .header(header::COOKIE, self.session.cookie())
+                .header(header::CONTENT_TYPE, kind)
+                .send(image)?,
+        )
+    }
+
+    pub fn remove_pile_cover(&self, id: i64) -> Result<PileWithDetails> {
+        read(self.delete(&format!("/api/piles/{id}/cover"))?)
+    }
+
     pub fn remove_pile(&self, id: i64) -> Result<()> {
-        self.delete(&format!("/api/piles/{id}"))
+        self.delete(&format!("/api/piles/{id}")).map(drop)
     }
 
     pub fn piles_of(&self, entry: i64) -> Result<Vec<Pile>> {
@@ -360,7 +380,7 @@ impl Client {
             self.post(&path, json!({ "entryId": entry }))?;
             Ok(())
         } else {
-            self.delete(&format!("{path}/{entry}"))
+            self.delete(&format!("{path}/{entry}")).map(drop)
         }
     }
 
@@ -371,7 +391,7 @@ impl Client {
     }
 
     pub fn remove(&self, id: i64) -> Result<()> {
-        self.delete(&format!("/api/entries/{id}"))
+        self.delete(&format!("/api/entries/{id}")).map(drop)
     }
 
     /// As partes da obra. Sem grupo, a lista inteira.

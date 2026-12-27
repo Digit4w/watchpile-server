@@ -4,7 +4,7 @@ use crate::assets::icon;
 use crate::copy::{pile_list as copy, since};
 use crate::library::entry::{cover, letter};
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
-use crate::widgets::{Action, confirm, menu_item};
+use crate::widgets::{Action, confirm, menu_item, menu_separator};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -59,7 +59,7 @@ impl<'a> Identity<'a> {
     }
 }
 
-fn art(
+pub fn art(
     pile: &PileWithDetails,
     image: Option<Arc<RenderImage>>,
     side: Pixels,
@@ -278,16 +278,31 @@ impl Piles {
                 cx,
             );
         }
-        div().child(
-            menu_item(
-                "delete-pile",
-                "icons/trash.svg",
-                copy::DELETE,
-                Action::Destructive,
-                cx,
+        let editing = screen.clone();
+        div()
+            .child(
+                menu_item(
+                    "edit-pile",
+                    "icons/pencil.svg",
+                    copy::EDIT,
+                    Action::Ready,
+                    cx,
+                )
+                .on_click(move |_, window, cx| {
+                    editing.update(cx, |this, cx| this.edit(id, window, cx));
+                }),
             )
-            .on_click(on(|this, id, cx| this.show(id, true, cx))),
-        )
+            .child(menu_separator(cx))
+            .child(
+                menu_item(
+                    "delete-pile",
+                    "icons/trash.svg",
+                    copy::DELETE,
+                    Action::Destructive,
+                    cx,
+                )
+                .on_click(on(|this, id, cx| this.show(id, true, cx))),
+            )
     }
 }
 

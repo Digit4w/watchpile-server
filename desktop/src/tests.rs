@@ -7,7 +7,7 @@ use gpui_kit::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use watchpile_server::api::{Credentials, Kind, Sort, Status};
+use watchpile_server::api::{Credentials, Kind, PileSort, Sort, Status};
 
 /// Pasta que some no fim do teste.
 struct TempDir(PathBuf);
@@ -619,6 +619,125 @@ fn creates_finds_and_deletes_piles(cx: &mut TestAppContext) {
         assert_eq!(count(window), "1 pile");
         assert!(window.find(("pile", first)).visible());
     });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn edits_a_pile_and_frames_its_cover(cx: &mut TestAppContext) {
+    let dir = TempDir::new("pile-edit");
+    let (backend, client) = signed_in(&dir, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let [first, second] =
+        ["Conforto", "Longas"].map(|name| client.create_pile(name).unwrap().id as usize);
+    let stored = |id: usize| {
+        let mut piles = client.pile_tiles("", PileSort::Added).unwrap().into_iter();
+        piles.find(|pile| pile.pile.id == id as i64).unwrap().pile
+    };
+    // Vermelho em cima, azul embaixo.
+    let picture = dir.0.join("capa.png");
+    image::RgbImage::from_fn(50, 100, |_, y| {
+        image::Rgb(if y < 50 { [255, 0, 0] } else { [0, 0, 255] })
+    })
+    .save(&picture)
+    .unwrap();
+    let [text, heavy] = ["nota.png", "pesada.png"].map(|name| dir.0.join(name));
+    std::fs::write(&text, "não é imagem").unwrap();
+    std::fs::write(&heavy, vec![0; 2 * 1024 * 1024 + 1]).unwrap();
+
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-piles", cx));
+    update(window, cx, |window, cx| window.click("piles-menu", cx));
+    update(window, cx, |window, cx| window.click("Name A–Z", cx));
+    update(window, cx, |window, cx| {
+        window.click(("actions", first), cx);
+    });
+    update(window, cx, |window, cx| window.click("edit-pile", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("edit-pile-name").focused(), Some(true));
+        assert!(window.try_find("remove-cover").is_none());
+        window.press("secondary-a", cx);
+        window.input("Zebra", cx);
+        window.click("remove-completed", cx);
+    });
+
+    let pick = |file: &Path, cx: &mut TestAppContext| {
+        update(window, cx, |window, cx| window.click("pick-cover", cx));
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.files && !options.multiple);
+            Some(vec![file.to_owned()])
+        });
+        cx.run_until_parked();
+    };
+    let error = |cx: &mut TestAppContext| {
+        let mut found = None;
+        update(window, cx, |window, _| {
+            found = window
+                .try_find("cover-error")
+                .and_then(|error| error.label().map(str::to_owned));
+        });
+        found
+    };
+    pick(&text, cx);
+    assert_eq!(
+        error(cx).as_deref(),
+        Some("That file could not be read as an image.")
+    );
+    pick(&heavy, cx);
+    assert!(error(cx).unwrap().contains("too large"));
+
+    pick(&picture, cx);
+    assert_eq!(error(cx), None);
+    // O quadrado desce com o ponteiro, até o fim da imagem.
+    update(window, cx, |window, cx| {
+        let from = window.find("frame-cover").bounds().center();
+        window.drag(from, from + point(px(0.), px(90.)), cx);
+    });
+    update(window, cx, |window, cx| window.click("use-cover", cx));
+    let pile = stored(first);
+    assert!(pile.has_cover);
+    // A capa se grava antes do resto, que ainda espera o botão.
+    assert_eq!(pile.name, "Conforto");
+    let cover = client.art(&format!("/api/piles/{first}/cover")).unwrap();
+    let cover = image::load_from_memory(&cover).unwrap().into_rgb8();
+    assert_eq!(cover.dimensions(), (50, 50));
+    let [red, _, blue] = cover.get_pixel(25, 2).0;
+    assert!(red < 60 && blue > 190, "{red} {blue}");
+
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("frame-cover").is_none());
+        window.click("edit-pile-name", cx);
+        window.press("tab", cx);
+        window.input("Para dias ruins", cx);
+        window.click("save-pile", cx);
+    });
+    let pile = stored(first);
+    assert_eq!(pile.name, "Zebra");
+    assert_eq!(pile.description.as_deref(), Some("Para dias ruins"));
+    assert!(pile.remove_when_completed && pile.has_cover);
+    // Mudou de nome, e não de lugar.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("save-pile").is_none());
+        let tile = |id: usize| window.find(("pile", id));
+        assert_eq!(tile(first).label(), Some("Zebra"));
+        assert!(tile(first).bounds().left() < tile(second).bounds().left());
+        window.click(("actions", first), cx);
+    });
+
+    update(window, cx, |window, cx| window.click("edit-pile", cx));
+    update(window, cx, |window, cx| window.click("remove-cover", cx));
+    assert!(!stored(first).has_cover);
+    update(window, cx, |window, cx| {
+        window.click("edit-pile-name", cx);
+        window.press("secondary-a", cx);
+        window.input(" ", cx);
+        window.press("enter", cx);
+    });
+    // Sem nome não se grava.
+    update(window, cx, |window, cx| {
+        window.click("cancel-pile", cx);
+    });
+    assert_eq!(stored(first).name, "Zebra");
     backend.close().unwrap();
 }
 

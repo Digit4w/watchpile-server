@@ -1,4 +1,6 @@
 //! As pilhas da pessoa: achar uma, criar e apagar.
+mod cover;
+mod form;
 mod header;
 mod tile;
 
@@ -189,6 +191,17 @@ impl Piles {
             .ok();
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Troca a pilha no lugar em que ela está: a ordem não se refaz.
+    fn keep(&mut self, saved: PileWithDetails, cx: &mut Context<Self>) {
+        let mut piles = self.piles.iter_mut().flatten();
+        if let Some(pile) = piles.find(|pile| pile.pile.id == saved.pile.id) {
+            self.covers
+                .update(cx, |covers, cx| covers.forget(saved.pile.id, cx));
+            *pile = saved;
+        }
         cx.notify();
     }
 

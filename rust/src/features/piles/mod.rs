@@ -27,7 +27,7 @@ pub fn router() -> Router<App> {
 }
 
 /// Uma pilha sem dizer de quem ela é, e sem os bytes da capa.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pile {
     pub id: i64,
@@ -66,7 +66,7 @@ impl Pile {
 }
 
 /// A pilha com o que o ladrilho desenha: quantas obras tem, e as quatro primeiras.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PileWithDetails {
     #[serde(flatten)]
@@ -75,7 +75,7 @@ pub struct PileWithDetails {
     pub preview: Vec<Preview>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Preview {
     pub id: i64,
     pub title: String,
