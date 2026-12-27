@@ -86,6 +86,9 @@ impl PilePage {
                     .child(copy::updated(&since(&pile.updated_at)))
                     .when(pile.remove_when_completed, |this| {
                         this.child(mark(copy::REMOVES_COMPLETED))
+                    })
+                    .when(pile.pinned_at.is_some(), |this| {
+                        this.child(mark(copy::PINNED))
                     }),
             );
         div()
@@ -196,6 +199,15 @@ impl PilePage {
             .items_center()
             .gap_2()
             .child(
+                Button::new("add-titles")
+                    .primary()
+                    .h(px(36.))
+                    .accessibility_label(copy::ADD)
+                    .icon(Icon::empty().path("icons/plus.svg"))
+                    .when(labeled, |this| this.label(copy::ADD))
+                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+            )
+            .child(
                 Button::new("edit")
                     .outline()
                     .h(px(36.))
@@ -233,16 +245,27 @@ impl PilePage {
                 cx,
             );
         }
-        div().child(
-            menu_item(
-                "delete-pile",
-                "icons/trash.svg",
-                pile_list::DELETE,
-                Action::Destructive,
-                cx,
+        let (glyph, label) = if self.pile.pile.pinned_at.is_some() {
+            ("icons/pin-off.svg", copy::UNPIN)
+        } else {
+            ("icons/pin.svg", copy::PIN)
+        };
+        div()
+            .child(
+                menu_item("pin", glyph, label, Action::Ready, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.pin(cx))),
             )
-            .on_click(cx.listener(|this, _, _, cx| this.show(Some(Panel::Confirm), cx))),
-        )
+            .child(menu_separator(cx))
+            .child(
+                menu_item(
+                    "delete-pile",
+                    "icons/trash.svg",
+                    pile_list::DELETE,
+                    Action::Destructive,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.show(Some(Panel::Confirm), cx))),
+            )
     }
 
     /// A segunda faixa só existe com um filtro ligado.

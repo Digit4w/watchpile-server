@@ -4,7 +4,7 @@ use crate::assets::icon;
 use crate::copy::{pile_list as copy, since};
 use crate::library::entry::{cover, letter, stop};
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
-use crate::widgets::{Action, confirm, menu_item, menu_separator, pressable};
+use crate::widgets::{Action, Revealed, confirm, menu_item, menu_separator, pressable, revealed};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,6 +14,8 @@ use watchpile_server::api::{Pile, PileWithDetails};
 
 /// O lado do quadrado numa linha.
 pub const ROW_ART: Pixels = px(40.);
+/// E na barra lateral.
+pub const MINI_ART: Pixels = px(20.);
 
 const TILE: &str = "pile-tile";
 const ROW: &str = "pile-row";
@@ -66,11 +68,16 @@ pub fn art(
     cx: &App,
 ) -> AnyElement {
     let palette = cx.palette();
-    let row = side == ROW_ART;
-    let whole = |title, image| {
-        let initial = if row { 16. } else { 30. };
-        cover(title, image, size(side, side), RADIUS_MD, initial, cx)
+    // A inicial sozinha, a de cada peça do mosaico, e o símbolo da pilha vazia.
+    let (single, piece, glyph) = if side <= MINI_ART {
+        (11., 7., 12.)
+    } else if side <= ROW_ART {
+        (16., 10., 18.)
+    } else {
+        (30., 16., 28.)
     };
+    let radius = if side <= MINI_ART { px(5.) } else { RADIUS_MD };
+    let whole = |title, image| cover(title, image, size(side, side), radius, single, cx);
     if pile.pile.has_cover {
         return whole(&pile.pile.name, image);
     }
@@ -83,8 +90,7 @@ pub fn art(
         Identity::Single(title) => whole(title, None),
         Identity::Mosaic(titles) => {
             let half = (side - px(1.)) / 2.;
-            let initial = if row { 10. } else { 16. };
-            let [a, b, c, d] = titles.map(|title| letter(title, size(half, half), initial, cx));
+            let [a, b, c, d] = titles.map(|title| letter(title, size(half, half), piece, cx));
             // O GPUI não corta o filho no canto redondo do pai.
             let pair = |left: Div, right: Div| div().flex().gap(px(1.)).child(left).child(right);
             div()
@@ -93,10 +99,10 @@ pub fn art(
                 .flex()
                 .flex_col()
                 .gap(px(1.))
-                .rounded(RADIUS_MD)
+                .rounded(radius)
                 .bg(palette.line)
-                .child(pair(a.rounded_tl(RADIUS_MD), b.rounded_tr(RADIUS_MD)))
-                .child(pair(c.rounded_bl(RADIUS_MD), d.rounded_br(RADIUS_MD)))
+                .child(pair(a.rounded_tl(radius), b.rounded_tr(radius)))
+                .child(pair(c.rounded_bl(radius), d.rounded_br(radius)))
                 .into_any_element()
         }
         Identity::Empty => div()
@@ -105,11 +111,11 @@ pub fn art(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(RADIUS_MD)
+            .rounded(radius)
             .border_1()
             .border_color(palette.line)
             .bg(palette.card)
-            .child(icon("pile.svg", if row { 18. } else { 28. }, palette.faint))
+            .child(icon("pile.svg", glyph, palette.faint))
             .into_any_element(),
     }
 }
@@ -228,7 +234,7 @@ impl PileView<'_> {
     }
 
     /// O `⋯`, que só aparece com o mouse em cima, com o foco nele, ou aberto.
-    fn actions(&self, group: &'static str, cx: &mut Context<Piles>) -> Stateful<Div> {
+    fn actions(&self, group: &'static str, cx: &mut Context<Piles>) -> Revealed {
         let (id, menu) = (self.pile.pile.id, self.menu);
         let (screen, content) = (cx.entity(), cx.entity());
         let trigger = Button::new(self.key("actions"))
@@ -238,17 +244,9 @@ impl PileView<'_> {
             .when(group == TILE, |this| this.rounded(px(16.)))
             .accessibility_label(copy::ACTIONS)
             .child(icon("icons/ellipsis.svg", 14., cx.palette().ink));
-        div()
-            .id(self.key("shortcuts"))
+        revealed(self.key("shortcuts"), group, menu.is_some())
             // O clique para aqui, e não abre a pilha que está embaixo.
             .on_mouse_up(MouseButton::Left, stop)
-            .focusable()
-            .tab_stop(false)
-            .when(menu.is_none(), |this| {
-                this.opacity(0.)
-                    .group_hover(group, |style| style.opacity(1.))
-                    .in_focus(|style| style.opacity(1.))
-            })
             .child(
                 Popover::new(self.key("actions-panel"))
                     .anchor(Anchor::TopRight)

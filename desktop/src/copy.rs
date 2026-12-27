@@ -18,6 +18,7 @@ pub mod nav {
     pub const HOME: &str = "Home";
     pub const LIBRARY: &str = "Library";
     pub const PILES: &str = "Piles";
+    pub const PINNED: &str = "PINNED";
 }
 
 pub mod account {
@@ -567,6 +568,10 @@ pub mod pile {
     pub const EDIT: &str = "Edit";
     pub const NO_TITLES: &str = "No titles";
     pub const REMOVES_COMPLETED: &str = "Removes completed";
+    pub const ADD: &str = "Add titles";
+    pub const PINNED: &str = "Pinned";
+    pub const PIN: &str = "Pin to sidebar";
+    pub const UNPIN: &str = "Unpin";
     pub const MORE: &str = "More";
     pub const LESS: &str = "Less";
 
@@ -594,6 +599,26 @@ pub mod pile {
             EntrySort::Added => "Recently added",
             EntrySort::Rating => "Rating",
         }
+    }
+}
+
+/// A folha que põe obras numa pilha.
+pub mod add_titles {
+    pub use super::pile::ADD as TITLE;
+
+    pub const HINT: &str = "Not in your library yet? Add it from Library first.";
+    pub const SEARCH: &str = "Search your library";
+    pub const EMPTY: &str = "No title in your library matches.";
+    pub const ADDED: &str = "Added";
+    pub const DONE: &str = "Done";
+    pub const FAILED: &str = "The title couldn't be added. Try again.";
+
+    pub fn add(title: &str) -> String {
+        format!("Add: {title}")
+    }
+
+    pub fn added(title: &str) -> String {
+        format!("{ADDED}: {title}")
     }
 }
 

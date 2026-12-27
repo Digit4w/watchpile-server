@@ -1,4 +1,5 @@
 //! A tela de uma pilha: o que ela é, e as obras que estão nela.
+mod add;
 mod header;
 
 use super::form;
@@ -16,11 +17,13 @@ use crate::prefs::{Prefs, ViewMode};
 use crate::shell::SIDEBAR;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{notice, patiently};
-use gpui_kit::component::button::Button;
+use add::AddTitles;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use serde_json::json;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -38,6 +41,8 @@ pub enum Event {
     Changed(Box<Entry>),
     Cover(i64),
     Removed(i64),
+    /// A pilha mudou, ou o que há nela.
+    Edited,
     /// De volta para onde se estava, por escolha ou porque a pilha foi apagada.
     Closed,
 }
@@ -115,6 +120,10 @@ pub struct PilePage {
 impl EventEmitter<Event> for PilePage {}
 
 impl PilePage {
+    pub fn id(&self) -> i64 {
+        self.pile.pile.id
+    }
+
     pub fn new(
         client: Client,
         pile: PileWithDetails,
@@ -186,7 +195,10 @@ impl PilePage {
                 self.drop_entry(*id, cx);
                 cx.emit(Event::Removed(*id));
             }
-            shelf::Event::Left(id) => self.drop_entry(*id, cx),
+            shelf::Event::Left(id) => {
+                self.drop_entry(*id, cx);
+                cx.emit(Event::Edited);
+            }
             shelf::Event::Piled | shelf::Event::Stale => self.load(cx),
             shelf::Event::Placed { .. } => {}
         }
@@ -314,11 +326,43 @@ impl PilePage {
                 this.covers
                     .update(cx, |covers, cx| covers.forget(pile.pile.id, cx));
                 this.pile = pile;
+                cx.emit(Event::Edited);
                 cx.notify();
             })
             .ok();
         };
         form::open(self.client.clone(), self.pile.clone(), saved, window, cx);
+    }
+
+    fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let vocabulary = self.shelf.read(cx).vocabulary.clone();
+        let sheet = AddTitles::open(self.client.clone(), self.id(), vocabulary, window, cx);
+        cx.subscribe(&sheet, |this, _, _: &add::Changed, cx| {
+            this.load(cx);
+            cx.emit(Event::Edited);
+        })
+        .detach();
+    }
+
+    fn pin(&mut self, cx: &mut Context<Self>) {
+        self.panel = None;
+        let changes = json!({ "pinned": self.pile.pile.pinned_at.is_none() });
+        let (client, id) = (self.client.clone(), self.id());
+        let pinning = cx.background_spawn(async move { client.edit_pile(id, changes) });
+        cx.spawn(async move |this, cx| {
+            let pinned = pinning.await;
+            this.update(cx, |this, cx| match pinned {
+                Ok(pile) => {
+                    this.pile = pile;
+                    cx.emit(Event::Edited);
+                    cx.notify();
+                }
+                Err(_) => this.load(cx),
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     fn delete(&mut self, cx: &mut Context<Self>) {
@@ -411,7 +455,12 @@ impl PilePage {
     fn nothing(&self, cx: &mut Context<Self>) -> Div {
         let line = cx.palette().line;
         if self.entries.as_ref().is_some_and(Vec::is_empty) {
-            return notice(copy::EMPTY, copy::EMPTY_BODY, line, cx);
+            return notice(copy::EMPTY, copy::EMPTY_BODY, line, cx).child(
+                Button::new("add-first")
+                    .primary()
+                    .label(copy::ADD)
+                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+            );
         }
         notice(copy::NO_MATCH, copy::NO_MATCH_BODY, line, cx).child(
             Button::new("clear-filters")

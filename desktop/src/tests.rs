@@ -909,6 +909,106 @@ fn says_when_a_pile_is_empty_or_gone(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn fills_a_pile_from_its_own_page_and_pins_it(cx: &mut TestAppContext) {
+    let dir = TempDir::new("pile-fill");
+    let (backend, client) = signed_in(&dir, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let first = client.create_pile("Conforto").unwrap().id;
+    let second = client.create_pile("Longas").unwrap().id;
+    let akira = add(&client, "movie", "Akira", None);
+    let berserk = add(&client, "manga", "Berserk", None);
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-piles", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("pinned", first as usize)).is_none());
+        window.click(("open-pile", first as usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("add-first", cx));
+    let mut before = None;
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("library-search").focused(), Some(true));
+        before = Some(window.find(("add", berserk)).bounds().top());
+        window.click(("add", akira), cx);
+    });
+    // Ela ganha a marca onde está, e a lista não anda.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("add", akira)).is_none());
+        assert!(window.find(("added", akira)).visible());
+        assert_eq!(Some(window.find(("add", berserk)).bounds().top()), before);
+        window.click("library-search", cx);
+        window.input("BERS", cx);
+    });
+    // Outra janela a pôs, e para quem está aqui dá no mesmo.
+    client.set_in_pile(berserk as i64, first, true).unwrap();
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("added", akira)).is_none());
+        window.click(("add", berserk), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.find(("added", berserk)).visible());
+        assert!(window.try_find("add-error").is_none());
+        window.click("library-search", cx);
+        window.input("zzz", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.find("no-titles").visible());
+        window.click("done-adding", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 titles");
+        assert!(window.find(("entry", akira)).visible());
+        assert!(window.find(("entry", berserk)).visible());
+        window.click("pile-actions", cx);
+    });
+
+    update(window, cx, |window, cx| window.click("pin", cx));
+    let pinned = |id: i64| client.pile(id).unwrap().pile.pinned_at.is_some();
+    assert!(pinned(first) && !pinned(second));
+    // Fixada, ela se abre de qualquer lugar, até por cima de uma obra.
+    update(window, cx, |window, cx| {
+        assert_eq!(
+            window.find(("pinned", first as usize)).label(),
+            Some("Conforto")
+        );
+        window.click("nav-library", cx);
+    });
+    update(window, cx, |window, cx| window.click(("open", akira), cx));
+    update(window, cx, |window, cx| {
+        assert!(window.find("title-name").visible());
+        window.click(("pinned", first as usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("title-name").is_none());
+        assert_eq!(window.find("pile-title").label(), Some("Conforto"));
+        window.click("back", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 piles");
+        window.click(("pinned", first as usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("pile-actions", cx));
+    update(window, cx, |window, cx| window.click("pin", cx));
+    assert!(!pinned(first));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("pinned", first as usize)).is_none());
+        window.click("back", cx);
+    });
+    // Apagada na lista, ela sai da barra também.
+    client.edit_pile(second, json!({ "pinned": true })).unwrap();
+    update(window, cx, |window, cx| window.click("nav-piles", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.find(("pinned", second as usize)).visible());
+        window.click(("actions", second as usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("delete-pile", cx));
+    update(window, cx, |window, cx| window.click("confirm-remove", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find(("pinned", second as usize)).is_none());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
 fn a_new_title_goes_straight_into_its_piles(cx: &mut TestAppContext) {
     let dir = TempDir::new("form-piles");
     let (backend, client) = signed_in(&dir, cx);
