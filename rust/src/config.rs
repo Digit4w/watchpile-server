@@ -14,6 +14,9 @@ use crate::log::Level;
 pub struct Config {
     /// `0` pede uma porta livre ao sistema.
     pub port: u16,
+    /// A porta que se tenta antes, quando outros aparelhos alcançam o servidor: eles
+    /// guardam o endereço. Ocupada, vale a de cima. Só quem embute o servidor a pede.
+    pub open_port: Option<u16>,
     pub log_level: Level,
     pub db_path: PathBuf,
     /// Endereço imposto pelo ambiente. Vence o que o admin gravou na tela.
@@ -32,6 +35,9 @@ pub struct Config {
     pub log_max_bytes: u64,
     pub log_files: usize,
 }
+
+/// A porta em que se espera achar o Watchpile.
+pub const DEFAULT_PORT: u16 = 3210;
 
 impl Config {
     pub fn from_env() -> Result<Self> {
@@ -66,7 +72,8 @@ impl Config {
         }
 
         Ok(Self {
-            port: parse(var, "PORT", 3210)?,
+            port: parse(var, "PORT", DEFAULT_PORT)?,
+            open_port: None,
             log_level: parse(var, "LOG_LEVEL", Level::Info)?,
             host: var("WATCHPILE_HOST").map(|host| host.trim().to_owned()),
             host_control: choice(var, "WATCHPILE_HOST_CONTROL", "off", "ui", false)?,

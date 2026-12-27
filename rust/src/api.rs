@@ -14,6 +14,7 @@ pub use crate::{
         logs::{Filter as LogFilter, Line as LogLine, Page as LogPage, Usage as LogUsage},
         media_types::{ICONS, LocalizedName, MediaType, Names, Template},
         meta::Meta,
+        network::{Lock as NetworkLock, Network},
         notifications::{Audience, Notification, Page as Notifications, Unread},
         piles::{Pile, PileWithDetails, Preview, Sort as PileSort},
         preferences::{SearchSources, Visibility},

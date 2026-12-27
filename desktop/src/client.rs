@@ -11,9 +11,10 @@ use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
     Audience, Cleared, Credentials, Details, Entry, History, ImportMode, ImportStatus, Link,
-    LogFilter, LogPage, MediaType, Meta, Notifications, Pile, PileSort, PileWithDetails, Probed,
-    Provider, ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status,
-    Storage, Template, Unit, Units, Unread, Updates, User, Visibility, Widget, encode, setup,
+    LogFilter, LogPage, MediaType, Meta, Network, Notifications, Pile, PileSort, PileWithDetails,
+    Probed, Provider, ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort,
+    Status, Storage, Template, Unit, Units, Unread, Updates, User, Visibility, Widget, encode,
+    setup,
 };
 
 #[derive(Debug)]
@@ -304,6 +305,21 @@ impl Client {
     pub fn version(&self) -> Result<String> {
         let Meta { version } = self.get("/api/meta")?;
         Ok(version)
+    }
+
+    /// A porta em que o servidor deste app atende.
+    pub fn port(&self) -> &str {
+        self.origin.rsplit(':').next().unwrap_or_default()
+    }
+
+    pub fn network(&self) -> Result<Network> {
+        self.get("/api/network")
+    }
+
+    /// Deixa outros aparelhos chegarem ao servidor, a partir da próxima vez que ele subir.
+    pub fn allow_remote(&self, allow: bool) -> Result<Network> {
+        let request = self.agent.put(format!("{}/api/network", self.origin));
+        read(self.send(request, json!({ "allowRemote": allow }))?)
     }
 
     pub fn updates(&self) -> Result<Updates> {

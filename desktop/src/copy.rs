@@ -911,6 +911,7 @@ pub mod settings {
             Section::Export => "Export",
             Section::MediaTypes => "Media types",
             Section::Providers => "Providers",
+            Section::Network => "Network",
             Section::Storage => "Storage",
             Section::Logs => "Logs",
             Section::Updates => "Updates",
@@ -1367,6 +1368,23 @@ pub mod settings {
 
         pub fn locked_by(variable: &str) -> String {
             format!("Set by {variable}. Editing here would do nothing, so the field is locked.")
+        }
+    }
+
+    pub mod network {
+        pub const BODY: &str = "Choose whether other devices on your network can reach this app.";
+        pub const ALLOW: &str = "Allow remote connections";
+        pub const ALLOW_BODY: &str = "With this off, only this computer can reach Watchpile. Turn it on to open your library in the browser of your phone or another computer on the same network.";
+        pub const RESTART: &str = "Saved. Quit and reopen Watchpile for this to take effect.";
+        pub const BY_ENVIRONMENT: &str =
+            "WATCHPILE_HOST decides this on this computer. Remove it to choose here.";
+        pub const FAILED: &str = "Couldn't save. Nothing changed.";
+        pub const ADDRESS: &str = "ADDRESS";
+        pub const ADDRESS_BODY: &str =
+            "Open it in the browser of the other device, and sign in with your account.";
+
+        pub fn unknown(port: &str) -> String {
+            format!("This computer's address, on port {port}")
         }
     }
 
