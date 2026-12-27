@@ -76,9 +76,17 @@ impl Server {
         let host = db
             .run(move |connection| Ok(network::intended_host(&settings, connection)?))
             .await?;
-        let listener = TcpListener::bind((host.as_str(), config.port))
-            .await
-            .with_context(|| format!("cannot listen on {host}:{}", config.port))?;
+        let first = config.open_port.filter(|_| network::allows_remote(&host));
+        let first = match first {
+            Some(port) => TcpListener::bind((host.as_str(), port)).await.ok(),
+            None => None,
+        };
+        let listener = match first {
+            Some(listener) => listener,
+            None => TcpListener::bind((host.as_str(), config.port))
+                .await
+                .with_context(|| format!("cannot listen on {host}:{}", config.port))?,
+        };
         let port = listener.local_addr()?.port();
 
         let app = App(Arc::new(Inner {
@@ -105,6 +113,44 @@ impl Server {
     /// Fecha o banco. Requisição em andamento é cortada.
     pub fn close(self) -> Result<()> {
         self.app.db.close()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, TcpListener};
+
+    use super::{Server, config::Config, test::TempDir};
+
+    #[tokio::test]
+    async fn keeps_its_address_when_the_network_can_reach_it() {
+        let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let wanted = taken.local_addr().unwrap().port();
+        let port = async |host: &str| {
+            let dir = TempDir::new();
+            let mut config = Config::from_vars(|name| match name {
+                "WATCHPILE_DB_PATH" => Some(dir.path().join("w.db").to_str()?.into()),
+                "WATCHPILE_HOST" => Some(host.into()),
+                "PORT" => Some("0".into()),
+                "LOG_LEVEL" => Some("silent".into()),
+                _ => None,
+            })
+            .unwrap();
+            config.open_port = Some(wanted);
+            let server = Server::start(config).await.unwrap();
+            let port = server.port;
+            server.close().unwrap();
+            port
+        };
+        // `127.1` é esta máquina escrita de um jeito que não parece ser, e com ele o
+        // teste não se abre à rede de verdade.
+        const OPEN: &str = "127.1";
+        // Ocupada, ele abre em outra em vez de não abrir.
+        assert_ne!(port(OPEN).await, wanted);
+        drop(taken);
+        // Fechado, a porta de sempre fica para quem a estiver usando.
+        assert_ne!(port("127.0.0.1").await, wanted);
+        assert_eq!(port(OPEN).await, wanted);
     }
 }
 

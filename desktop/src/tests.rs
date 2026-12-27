@@ -2839,6 +2839,72 @@ fn empties_one_cache_at_a_time(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn lets_the_network_in_only_when_asked(cx: &mut TestAppContext) {
+    use crate::copy::settings::network as copy;
+    let dir = TempDir::new("network");
+    let (backend, client) = signed_in(&dir, cx);
+    let database = dir.0.join("watchpile.db");
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Network", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("allow-remote").checked(), Some(false));
+        assert!(window.try_find("ADDRESS").is_none());
+        assert!(window.try_find("restart").is_none());
+        window.click("allow-remote", cx);
+    });
+    assert!(client.network().unwrap().intended_allows_remote);
+    // O que se escolheu aparece, e o que vale continua sendo o de antes.
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("allow-remote").checked(), Some(true));
+        assert_eq!(told(window, "restart"), copy::RESTART);
+        assert!(window.try_find("ADDRESS").is_none());
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER stuck BEFORE UPDATE ON settings
+                 BEGIN SELECT RAISE(ABORT, 'no'); END",
+            )
+            .unwrap();
+        window.click("allow-remote", cx);
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "not-saved"), copy::FAILED);
+        assert_eq!(window.find("allow-remote").checked(), Some(true));
+    });
+    backend.close().unwrap();
+
+    // `127.1` é esta máquina escrita de um jeito que não parece ser, e com ele o teste
+    // não se abre à rede de verdade.
+    let web = dir.0.join("web");
+    std::fs::create_dir(&web).unwrap();
+    std::fs::write(web.join("index.html"), "o client web").unwrap();
+    let backend = Backend::start_with(|name| match name {
+        "WATCHPILE_DB_PATH" => database.to_str().map(str::to_owned),
+        "WATCHPILE_CLIENT_DIST_PATH" => web.to_str().map(str::to_owned),
+        "WATCHPILE_HOST" => Some("127.1".to_owned()),
+        "PORT" => Some("0".to_owned()),
+        "LOG_LEVEL" => Some("silent".to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    let client = Client::new(&backend.origin(), &backend.data_dir);
+    let page = ureq::get(format!("{}/library", backend.origin())).call();
+    let page = page.unwrap().into_body().read_to_string().unwrap();
+    assert_eq!(page, "o client web");
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Network", cx));
+    update(window, cx, |window, _| {
+        let address = format!("http://127.1:{}", client.port());
+        assert_eq!(told(window, "ADDRESS"), address);
+        assert_eq!(told(window, "locked"), copy::BY_ENVIRONMENT);
+        assert_eq!(window.find("allow-remote").disabled(), Some(true));
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
 fn tells_of_a_new_version_and_where_to_get_it(cx: &mut TestAppContext) {
     use crate::copy::settings::updates as copy;
     let dir = TempDir::new("updates");

@@ -6,6 +6,7 @@ mod export;
 mod import;
 mod logs;
 mod media_types;
+mod network;
 mod preferences;
 mod providers;
 mod saving;
@@ -53,6 +54,7 @@ pub enum Section {
     Export,
     MediaTypes,
     Providers,
+    Network,
     Storage,
     Logs,
     Updates,
@@ -69,6 +71,7 @@ const YOU: &[Section] = &[
 const INSTANCE: &[Section] = &[
     Section::MediaTypes,
     Section::Providers,
+    Section::Network,
     Section::Storage,
     Section::Logs,
     Section::Updates,
@@ -83,6 +86,7 @@ impl Section {
             Self::Export => "icons/upload.svg",
             Self::MediaTypes => "icons/shapes.svg",
             Self::Providers => "icons/share-2.svg",
+            Self::Network => "icons/wifi.svg",
             Self::Storage => "icons/hard-drive.svg",
             Self::Logs => "icons/scroll-text.svg",
             Self::Updates => "icons/circle-arrow-up.svg",
@@ -261,6 +265,12 @@ impl Settings {
             Section::Providers => mounted(
                 section,
                 &cx.new(|_| providers::Providers::new(client)),
+                window,
+                cx,
+            ),
+            Section::Network => mounted(
+                section,
+                &cx.new(|_| network::Network::new(client)),
                 window,
                 cx,
             ),

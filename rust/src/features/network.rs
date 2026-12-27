@@ -40,14 +40,14 @@ pub fn intended_host(config: &Config, connection: &Connection) -> rusqlite::Resu
         .unwrap_or_else(|| default.into()))
 }
 
-fn allows_remote(host: &str) -> bool {
+pub fn allows_remote(host: &str) -> bool {
     !matches!(host, LOOPBACK | "::1" | "localhost")
 }
 
 /// Por que a tela não pode mudar isto.
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy)]
 #[serde(rename_all = "kebab-case")]
-enum Lock {
+pub enum Lock {
     NotOffered,
     SetByEnvironment,
 }
@@ -62,16 +62,16 @@ fn lock(config: &Config) -> Option<Lock> {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Network {
+pub struct Network {
     /// Onde o servidor está ouvindo AGORA. O que foi gravado só vale depois de
     /// reiniciar.
-    host: String,
-    allows_remote: bool,
-    intended_allows_remote: bool,
-    restart_pending: bool,
-    lock: Option<Lock>,
+    pub host: String,
+    pub allows_remote: bool,
+    pub intended_allows_remote: bool,
+    pub restart_pending: bool,
+    pub lock: Option<Lock>,
 }
 
 async fn state(_: Admin, State(app): State<App>) -> Result<Json<Network>, Error> {
