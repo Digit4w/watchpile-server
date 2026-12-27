@@ -31,7 +31,7 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | `/piles/:id` | quatro modos, busca, tipo, ordenação, editar, apagar, fixar na sidebar, adicionar, tirar e reordenar obras, e as ações delas | |
 | `/search` | tipo e fonte dentro do campo, fonte guardada na conta, resultados com o que já é da pessoa, os motivos de não haver resposta, adicionar à mão, e o atalho do admin para onde se resolve | |
 | O sino e `/notifications` | o número do que não foi visto, o painel com os recentes, dispensar, o histórico por público e por idade, e o atalho dos avisos de chave para os provedores e dos de importação para a seção deles | o atalho do aviso de versão nova, cuja seção ainda não existe |
-| `/settings/*` | a coluna das seções, conta com apagar a biblioteca, preferências, importar, exportar, tipos de mídia, provedores, armazenamento e sobre | rede, logs e atualização |
+| `/settings/*` | a coluna das seções, conta com apagar a biblioteca, preferências, importar, exportar, tipos de mídia, provedores, armazenamento, logs e sobre | rede e atualização |
 | Janela | servidor embutido, sessão guardada, menu do macOS | recolher a sidebar, atualizar o app, servir o client web à rede, empacotar |
 
 A sidebar só mostra o destino que já existe aqui, e embaixo as pilhas fixadas.

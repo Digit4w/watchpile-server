@@ -356,7 +356,8 @@ impl Shell {
                     .update(cx, |library, cx| library.rest(window, cx)),
                 Place::Piles => self.piles.update(cx, |piles, cx| piles.rest(window, cx)),
                 Place::Search => self.search.update(cx, |search, cx| search.rest(cx)),
-                Place::Notifications | Place::Settings => {}
+                Place::Settings => self.settings.update(cx, |settings, _| settings.leave()),
+                Place::Notifications => {}
             }
             self.place = to;
         }
