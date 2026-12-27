@@ -908,6 +908,7 @@ pub mod settings {
             Section::Account => "Account",
             Section::Preferences => "Preferences",
             Section::Export => "Export",
+            Section::MediaTypes => "Media types",
             Section::Storage => "Storage",
             Section::About => "About",
         }
@@ -1017,6 +1018,131 @@ pub mod settings {
 
         pub fn saved(path: &str) -> String {
             format!("Saved to {path}")
+        }
+    }
+
+    pub mod media_types {
+        use super::titles;
+
+        pub const BODY: &str =
+            "The kinds of media this server can track. Everyone on this server shares them.";
+        pub const ADD: &str = "Add type";
+        pub const NO_UNIT: &str = "No unit";
+        pub const NO_TITLES: &str = "No titles";
+        pub const EMPTY: &str = "No media types yet";
+        pub const EMPTY_BODY: &str =
+            "Nothing can be tracked until this server has at least one type. Add the first one.";
+
+        pub const TEMPLATES: &str = "Start from a template";
+        pub const TEMPLATES_BODY: &str = "The types this product ships with. Pick one to fill the form — you can change everything before saving.";
+        pub const INSTALLED: &str = "Already here";
+        pub const SCRATCH: &str = "Start from scratch";
+        pub const SCRATCH_BODY: &str = "A blank form, for a type this product does not ship.";
+
+        pub const EDIT: &str = "Edit type";
+        pub const NEW: &str = "New type";
+        pub const FORM_BODY: &str =
+            "Everyone on this server sees these changes, in their own language.";
+        pub const NAME: &str = "Name";
+        pub const NAME_HINT: &str = "Shown wherever a title's type appears.";
+        pub const PLURAL: &str = "Plural";
+        pub const PLURAL_HINT: &str = "Used in filters and counts. Not the singular with an s — that breaks in other languages.";
+        pub const UNIT: &str = "Progress unit";
+        pub const UNIT_PLACEHOLDER: &str = "Episodes";
+        pub const UNIT_HINT: &str =
+            "What one step of progress is called. Leave it empty when there is no natural unit.";
+        pub const COUNTS: &str = "Count progress";
+        pub const TIMES: &str = "Track time spent";
+        pub const SAVE: &str = "Save";
+        pub const CREATE: &str = "Create type";
+        pub const FAILED: &str = "That didn't save. Try again.";
+        pub const NEEDS_LANGUAGE: &str = "Fill in at least one language.";
+        pub const NEEDS_ICON: &str = "Pick an icon.";
+
+        pub const ICON: &str = "Icon";
+        pub const PICK_ICON: &str = "Pick an icon";
+        pub const CHANGE_ICON: &str = "Change…";
+        pub const FIND_ICON: &str = "Search icons";
+        pub const ICONS_HINT: &str = "Curated for legibility at badge size.";
+        pub const NO_ICON: &str = "No icon by that name. Names are in English — try “book”.";
+
+        pub const DELETE: &str = "Delete type";
+        pub const UNUSED: &str = "No titles use this type, so nothing is lost.";
+        pub const NOT_DELETED: &str = "That didn't go through. Nothing was deleted.";
+
+        pub const PROVIDERS: &str = "Providers";
+        pub const NO_PROVIDER: &str = "No provider serves this type, so titles are added by typing them in. Searching says so out loud instead of coming back empty.";
+        pub const ADD_PROVIDER: &str = "Add a provider";
+        pub const NOTHING_TO_ADD: &str =
+            "No other provider serves a type yet, so there is no recipe to copy.";
+        pub const LIKE_HINT: &str =
+            "It will talk to this provider the same way one of these types already does.";
+        pub const SOURCE: &str = "Search source";
+        pub const SOURCE_HINT: &str =
+            "A type can have more than one provider. This says which one answers.";
+        pub const CHOSEN: &str = "Searches for this type go here.";
+        pub const NO_SOURCE: &str = "No search source";
+        pub const NO_SOURCE_BODY: &str = "Searches use whichever provider comes first by name.";
+        pub const ONLY_SOURCE: &str =
+            "The only provider for this type, so it answers every search.";
+
+        pub fn tracked(count: i64) -> String {
+            match count {
+                0 => NO_TITLES.to_owned(),
+                count => titles(count),
+            }
+        }
+
+        pub fn missing(language: &str) -> String {
+            format!("{language}, translation missing")
+        }
+
+        pub fn half_filled(language: &str) -> String {
+            format!("{language} needs both a name and a plural, or neither.")
+        }
+
+        pub const fn counts(on: bool) -> &'static str {
+            if on {
+                "On, a title counts up — episodes, chapters, pages — and can be given a total."
+            } else {
+                "Off, the status is the whole story: a title is done, or it is not."
+            }
+        }
+
+        pub const fn times(on: bool) -> &'static str {
+            if on {
+                "On, a title also records how long you spent on it — hours and minutes, with no total to reach."
+            } else {
+                "Off, nothing asks how long. This is separate from counting: a type can do both, one, or neither."
+            }
+        }
+
+        pub fn in_use(count: i64) -> String {
+            let (verb, theirs) = if count == 1 {
+                ("uses", "its")
+            } else {
+                ("use", "their")
+            };
+            format!(
+                "{} still {verb} this type, counting every account here. Change {theirs} type first.",
+                titles(count)
+            )
+        }
+
+        pub fn like(provider: &str) -> String {
+            format!("Serve it like — {provider}")
+        }
+
+        pub fn stop_using(provider: &str) -> String {
+            format!("Stop using {provider}")
+        }
+
+        pub fn linked(count: i64) -> String {
+            let verb = if count == 1 { "points" } else { "point" };
+            format!(
+                "{} already {verb} at it. Unlink it there first — without this provider, artwork and details stop loading.",
+                titles(count)
+            )
         }
     }
 

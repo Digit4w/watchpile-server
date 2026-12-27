@@ -76,6 +76,7 @@ impl Watchpile {
             Err(failure) => {
                 self.screen = Screen::Failed(match failure {
                     Failure::Refused(status) => format!("The server answered {status}."),
+                    Failure::InUse(_) => "The server answered 409.".to_owned(),
                     Failure::Unavailable(reason) => format!("The server answered {reason:?}."),
                     Failure::Unsearchable(refusal) => refusal.message,
                     Failure::Broken(error) => format!("{error:#}"),

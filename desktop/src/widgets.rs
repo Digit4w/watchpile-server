@@ -495,6 +495,44 @@ pub fn destination(
         .child(label)
 }
 
+/// Uma das opções lado a lado em que sempre há uma escolhida.
+pub fn segment(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Pressable {
+    let palette = cx.palette();
+    pressable(id, label, true, cx)
+        .aria_toggled(on.into())
+        .h_7()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .text_size(px(12.))
+        .text_color(if on { palette.surface } else { palette.muted })
+        .when(on, |this| {
+            this.bg(palette.ink).font_weight(FontWeight::MEDIUM)
+        })
+        .when(!on, |this| {
+            this.hover(|style| style.bg(palette.raised).text_color(palette.ink))
+        })
+}
+
+pub fn segments(options: impl IntoIterator<Item = impl IntoElement>, cx: &App) -> Div {
+    div().flex().child(
+        div()
+            .flex()
+            .gap_0p5()
+            .p_0p5()
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(cx.palette().line)
+            .children(options),
+    )
+}
+
 /// O que explica um campo, embaixo dele.
 pub fn fine_print(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
@@ -514,11 +552,16 @@ pub fn field(label: impl Into<SharedString>, cx: &App) -> Div {
 }
 
 /// O que deu errado, dito no campo.
-pub fn field_error(id: &'static str, text: &'static str, cx: &App) -> impl IntoElement + use<> {
+pub fn field_error<T: Into<SharedString>>(
+    id: &'static str,
+    text: T,
+    cx: &App,
+) -> impl IntoElement + use<T> {
+    let text = text.into();
     div()
         .id(id)
         .role(Role::Alert)
-        .aria_label(text)
+        .aria_label(text.clone())
         .text_size(px(12.))
         .text_color(cx.palette().danger)
         .child(text)

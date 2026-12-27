@@ -4,13 +4,12 @@ use crate::assets::icon;
 use crate::client::{Client, Failure};
 use crate::copy::{error, setup as copy};
 use crate::library::entry::type_icon;
-use crate::theme::{ActivePalette as _, RADIUS_MD};
-use crate::widgets::{alert, notice, panel, pressable};
+use crate::theme::ActivePalette as _;
+use crate::widgets::{alert, notice, panel, segment, segments};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
 use watchpile_server::api::MediaType;
@@ -104,39 +103,16 @@ impl Setup {
     }
 
     fn languages(&self, cx: &mut Context<Self>) -> Div {
-        let palette = cx.palette();
         let options = copy::LANGUAGES.map(|(code, name)| {
             let on = code == self.language;
-            pressable(code, name, true, cx)
-                .aria_toggled(on.into())
-                .h_7()
-                .flex()
-                .items_center()
-                .px_2p5()
-                .text_size(px(12.))
-                .text_color(if on { palette.surface } else { palette.muted })
-                .when(on, |this| {
-                    this.bg(palette.ink).font_weight(FontWeight::MEDIUM)
-                })
-                .when(!on, |this| {
-                    this.hover(|style| style.bg(palette.raised).text_color(palette.ink))
-                })
+            segment(code, name, on, cx)
                 .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.language = code;
                     cx.notify();
                 }))
         });
-        div().flex().child(
-            div()
-                .flex()
-                .gap_0p5()
-                .p_0p5()
-                .rounded(RADIUS_MD)
-                .border_1()
-                .border_color(palette.line)
-                .children(options),
-        )
+        segments(options, cx)
     }
 
     fn row(&self, index: usize, info: &MediaType, cx: &mut Context<Self>) -> Div {

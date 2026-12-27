@@ -115,7 +115,7 @@ impl Render for Export {
                 Saving::Failed(why) => Some(
                     div()
                         .mt_2()
-                        .child(field_error("not-exported", why, cx))
+                        .child(field_error("not-exported", *why, cx))
                         .into_any_element(),
                 ),
                 Saving::Idle | Saving::Running => None,
