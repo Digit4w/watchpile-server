@@ -19,7 +19,7 @@ use watchpile_server::api::{Entry, MediaType, Status};
 
 const WIDTH: Pixels = px(320.);
 
-enum Subject {
+pub enum Subject {
     New {
         status: Status,
         piles: Entity<PilePicker>,
@@ -403,62 +403,69 @@ impl Render for EntryForm {
     }
 }
 
+impl Subject {
+    pub fn existing(entry: &Entry) -> Self {
+        Self::Existing {
+            entry: Box::new(entry.clone()),
+            provider: None,
+        }
+    }
+}
+
+/// Abre a folha. `saved` recebe a obra como o servidor a deixou.
+pub fn open<V: 'static>(
+    client: Client,
+    subject: Subject,
+    types: Vec<MediaType>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    saved: impl Fn(&mut V, Entry, &mut Window, &mut Context<V>) + 'static,
+) {
+    let form = cx.new(|cx| EntryForm::new(client, subject, types, window, cx));
+    cx.subscribe_in(&form, window, move |this, _, Saved(entry), window, cx| {
+        saved(this, entry.clone(), window, cx);
+    })
+    .detach();
+    let title = form.read(cx).title.clone();
+    window.open_sheet(cx, move |sheet, _, cx| {
+        let (words, footer) = form.update(cx, |form, cx| (form.words(), form.footer(cx)));
+        sheet
+            .size(WIDTH)
+            .resizable(false)
+            .bg(cx.palette().card)
+            .title(words.title)
+            .child(form.clone())
+            .footer(footer)
+    });
+    title.update(cx, |input, cx| input.focus(window, cx));
+    cx.notify();
+}
+
 impl Library {
     pub fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let types = self.offered(None).cloned().collect();
         let subject = Subject::New {
             status: Status::Watching,
-            piles: cx.new(|cx| PilePicker::new(self.client.clone(), None, window, cx)),
+            piles: cx.new(|cx| PilePicker::field(self.client.clone(), None, window, cx)),
         };
-        self.open_form(subject, types, window, cx, |this, _, cx| {
+        let client = self.client.clone();
+        open(client, subject, types, window, cx, |this, _, _, cx| {
             // A lista ganhou um item, então a ordem se refaz.
             this.reload(Duration::ZERO, cx);
         });
     }
 
     pub fn edit(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.entry(id).cloned() else {
+        let Some(entry) = self.entry(id) else {
             return;
         };
-        self.open = None;
+        let subject = Subject::existing(entry);
         let types = self.offered(Some(&entry.media_type)).cloned().collect();
-        let subject = Subject::Existing {
-            entry: Box::new(entry),
-            provider: None,
-        };
-        self.open_form(subject, types, window, cx, |this, saved, cx| {
-            this.replace(saved);
-            cx.notify();
-        });
-    }
-
-    fn open_form(
-        &mut self,
-        subject: Subject,
-        types: Vec<MediaType>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        saved: impl Fn(&mut Self, Entry, &mut Context<Self>) + 'static,
-    ) {
+        self.open = None;
         let client = self.client.clone();
-        let form = cx.new(|cx| EntryForm::new(client, subject, types, window, cx));
-        cx.subscribe(&form, move |this, _, Saved(entry), cx| {
-            saved(this, entry.clone(), cx);
-        })
-        .detach();
-        let title = form.read(cx).title.clone();
-        window.open_sheet(cx, move |sheet, _, cx| {
-            let (words, footer) = form.update(cx, |form, cx| (form.words(), form.footer(cx)));
-            sheet
-                .size(WIDTH)
-                .resizable(false)
-                .bg(cx.palette().card)
-                .title(words.title)
-                .child(form.clone())
-                .footer(footer)
+        open(client, subject, types, window, cx, |this, saved, _, cx| {
+            this.replace(saved, cx);
         });
-        title.update(cx, |input, cx| input.focus(window, cx));
-        cx.notify();
     }
 }
 

@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ureq::http::{Response, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Credentials, Entry, Link, MediaType, Pile, Sort, Status, User, Visibility, setup,
+    Credentials, Details, Entry, History, Link, MediaType, Pile, Sort, Status, User, Visibility,
+    setup,
 };
 
 #[derive(Debug)]
@@ -173,6 +174,19 @@ impl Client {
         )?)
     }
 
+    pub fn entry(&self, id: i64) -> Result<Entry> {
+        self.get(&format!("/api/entries/{id}"))
+    }
+
+    pub fn history(&self, id: i64) -> Result<History> {
+        self.get(&format!("/api/entries/{id}/history"))
+    }
+
+    /// O que o provedor diz da obra. Pode levar segundos.
+    pub fn details(&self, id: i64) -> Result<Details> {
+        self.get(&format!("/api/entries/{id}/details"))
+    }
+
     pub fn add_entry(&self, entry: Value) -> Result<Entry> {
         read(self.post("/api/entries", entry)?)
     }
@@ -219,7 +233,7 @@ impl Client {
     /// Relê a obra no provedor: o total, a capa e o que a tela dela mostra.
     pub fn refresh(&self, id: i64) -> Result<Entry> {
         self.post(&format!("/api/entries/{id}/refresh"), ())?;
-        self.get(&format!("/api/entries/{id}"))
+        self.entry(id)
     }
 
     pub fn remove(&self, id: i64) -> Result<()> {
@@ -292,4 +306,11 @@ impl Session {
             _ => Ok(()),
         }
     }
+}
+
+/// Endereço que se pode entregar ao navegador.
+pub fn is_web(url: &str) -> bool {
+    ["https://", "http://"]
+        .iter()
+        .any(|scheme| url.starts_with(scheme))
 }

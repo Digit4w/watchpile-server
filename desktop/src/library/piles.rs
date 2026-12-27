@@ -1,5 +1,5 @@
-//! Em quais pilhas a obra está. No menu `⋯` cada clique já grava. Na folha de
-//! acrescentar a obra ainda não existe, e a escolha vai junto com ela.
+//! Em quais pilhas a obra está. Cada clique já grava, menos na folha de
+//! acrescentar: ali a obra ainda não existe, e a escolha vai junto com ela.
 use crate::assets::icon;
 use crate::client::{Client, Result};
 use crate::copy::{error, piles as copy};
@@ -24,6 +24,8 @@ pub struct PilePicker {
     client: Client,
     /// `None` enquanto a obra não existe.
     entry: Option<i64>,
+    /// Um campo com o botão que abre o painel, ou só o painel, dentro do menu.
+    field: bool,
     /// `None` até a resposta.
     piles: Option<Vec<Pile>>,
     /// As pilhas em que a obra está.
@@ -50,16 +52,30 @@ fn group(id: &'static str, height: Pixels, rows: Vec<Pressable>) -> impl IntoEle
 }
 
 impl PilePicker {
-    pub fn new(
+    pub fn menu(client: Client, entry: i64, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new(client, Some(entry), false, window, cx)
+    }
+
+    pub fn field(
         client: Client,
         entry: Option<i64>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let placeholder = if entry.is_some() {
-            copy::FIND
-        } else {
+        Self::new(client, entry, true, window, cx)
+    }
+
+    fn new(
+        client: Client,
+        entry: Option<i64>,
+        field: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let placeholder = if field {
             copy::FIND_OR_CREATE
+        } else {
+            copy::FIND
         };
         let [search, name] = [placeholder, copy::NEW_NAME]
             .map(|text| cx.new(|cx| InputState::new(window, cx).placeholder(text)));
@@ -74,6 +90,7 @@ impl PilePicker {
         let mut this = Self {
             client,
             entry,
+            field,
             piles: None,
             inside: Vec::new(),
             saved: Vec::new(),
@@ -94,7 +111,7 @@ impl PilePicker {
         &self.inside
     }
 
-    fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entry = self.entry;
         self.ask(
             window,
@@ -166,19 +183,15 @@ impl PilePicker {
         }
     }
 
-    /// Onde se escreve o nome da pilha nova. Na folha, o que se procura é o nome.
+    /// Onde se escreve o nome da pilha nova. No campo, o que se procura é o nome.
     fn new_name(&self) -> &Entity<InputState> {
-        if self.entry.is_some() {
-            &self.name
-        } else {
-            &self.search
-        }
+        if self.field { &self.search } else { &self.name }
     }
 
     /// O nome da pilha que dá para criar agora.
     fn creatable(&self, cx: &App) -> Option<String> {
         let name = self.new_name().read(cx).value().trim().to_owned();
-        let taken = self.entry.is_none()
+        let taken = self.field
             && self
                 .piles
                 .iter()
@@ -288,12 +301,12 @@ impl PilePicker {
         let (saved, rest): (Vec<_>, Vec<_>) = piles
             .iter()
             .filter(|pile| pile.name.to_lowercase().contains(&term))
-            // Na folha não há onde a obra já esteja.
-            .partition(|pile| self.entry.is_some() && self.saved.contains(&pile.id));
+            // No campo, onde a obra já está se lê embaixo do botão.
+            .partition(|pile| !self.field && self.saved.contains(&pile.id));
         let (none_saved, none_left) = (saved.is_empty(), rest.is_empty());
         let saved: Vec<_> = saved.into_iter().map(|pile| self.row(pile, cx)).collect();
         let rest: Vec<_> = rest.into_iter().map(|pile| self.row(pile, cx)).collect();
-        let editing = self.entry.is_some();
+        let editing = !self.field;
         let loaded = self.piles.is_some();
         let search = |id| {
             Input::new(&self.search)
@@ -412,9 +425,9 @@ impl PilePicker {
             )
     }
 
-    /// O campo da folha: o botão que abre o painel, e as escolhidas embaixo dele. Em
+    /// O botão que abre o painel, e as escolhidas embaixo dele. Em
     /// cima, cada escolha empurraria o painel sob o mouse.
-    fn field(&self, cx: &mut Context<Self>) -> Div {
+    fn closed(&self, cx: &mut Context<Self>) -> Div {
         let picker = cx.entity();
         let content = picker.clone();
         let chosen = self.inside.iter().filter_map(|id| {
@@ -476,10 +489,10 @@ impl PilePicker {
 
 impl Render for PilePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.entry.is_some() {
-            self.panel(cx)
+        if self.field {
+            self.closed(cx)
         } else {
-            self.field(cx)
+            self.panel(cx)
         }
     }
 }

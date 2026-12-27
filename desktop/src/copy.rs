@@ -67,6 +67,7 @@ pub mod entry {
     pub const SAVE: &str = "Save";
 
     pub const MORE_ACTIONS: &str = "More actions";
+    pub const OPEN: &str = "View details";
     pub const EDIT: &str = "Edit title";
     pub const ADD_TO_PILE: &str = "Add to pile";
     pub const REFRESH: &str = "Refresh data";
@@ -125,6 +126,101 @@ pub mod form {
 
     pub fn type_locked(provider: &str) -> String {
         format!("The type came from {provider} and cannot change while the link exists.")
+    }
+}
+
+/// A tela de uma obra.
+pub mod title {
+    use watchpile_server::api::Reason;
+
+    pub const BACK: &str = "Back";
+    pub const NO_SYNOPSIS: &str = "No description from the provider.";
+    pub const TIME_SPENT: &str = "Time spent";
+    pub const HOURS: &str = "Hours spent";
+    pub const MINUTES: &str = "Minutes spent";
+    pub const HOUR_UNIT: &str = "h";
+    pub const MINUTE_UNIT: &str = "m";
+    pub const DETAILS: &str = "Details";
+    pub const FORMAT: &str = "Format";
+    pub const YEAR: &str = "Year";
+    pub const LINKS: &str = "Links";
+    pub const ACTIVITY: &str = "Activity";
+    pub const STARTED: &str = "Started";
+    pub const LAST_ACTIVITY: &str = "Last activity";
+    pub const NOTES: &str = "Notes";
+    pub const ADD_NOTE: &str = "Add a note…";
+    pub const NOTES_PLACEHOLDER: &str = "Anything you want to remember about it.";
+    pub const SAVING: &str = "Saving…";
+    pub const SAVED: &str = "Saved";
+    pub const NOT_SAVED: &str = "Couldn't save";
+    pub const YOUR_SCORE: &str = "Your score";
+    pub const SCORE_EMPTY: &str = "—";
+    pub const SCORE_HINT: &str = "Click to change";
+    pub const OUT_OF_TEN: &str = "/10";
+    pub const CLEAR_SCORE: &str = "Clear your score";
+    pub const GONE: &str = "This title isn't here";
+    pub const GONE_BODY: &str =
+        "It may have been deleted from another tab. The rest of your library is still here.";
+    pub const TO_LIBRARY: &str = "Back to library";
+
+    pub fn from(provider: &str) -> String {
+        format!("From {provider}")
+    }
+
+    pub fn progress(unit: Option<&str>) -> String {
+        format!("Progress · {}", unit.unwrap_or("units"))
+    }
+
+    pub fn provider_score(provider: &str) -> String {
+        format!("{provider} score")
+    }
+
+    pub fn votes(votes: i64) -> String {
+        format!("{} votes", super::number(votes))
+    }
+
+    pub fn snapshot(when: &str, reason: Reason) -> String {
+        let why = match reason {
+            Reason::NotConfigured => "this provider needs a key",
+            Reason::RateLimited => "the provider is limiting us",
+            Reason::ProviderError | Reason::NotFound => "the provider answered with an error",
+            Reason::Unreachable => "couldn't reach the provider",
+        };
+        format!("Saved copy from {when} · {why}")
+    }
+}
+
+/// "12,345".
+pub fn number(value: i64) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let mut grouped = String::from(if value < 0 { "-" } else { "" });
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// "2 hours ago", com a palavra que se diz quando há uma: "yesterday".
+pub fn ago(seconds: i64) -> String {
+    const UNITS: [(&str, i64, Option<&str>); 6] = [
+        ("year", 365 * 86_400, Some("last year")),
+        ("month", 30 * 86_400, Some("last month")),
+        ("week", 7 * 86_400, Some("last week")),
+        ("day", 86_400, Some("yesterday")),
+        ("hour", 3_600, None),
+        ("minute", 60, None),
+    ];
+    let Some((unit, length, word)) = UNITS.into_iter().find(|(_, length, _)| seconds >= *length)
+    else {
+        return "now".to_owned();
+    };
+    match (seconds / length, word) {
+        (1, Some(word)) => word.to_owned(),
+        (1, None) => format!("1 {unit} ago"),
+        (count, _) => format!("{count} {unit}s ago"),
     }
 }
 
@@ -208,5 +304,24 @@ pub mod library {
             Sort::Title => "Title A–Z",
             Sort::Rating => "Rating",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ago, number};
+
+    #[test]
+    fn numbers_and_times_read_like_the_web() {
+        assert_eq!(number(0), "0");
+        assert_eq!(number(999), "999");
+        assert_eq!(number(-1_234_567), "-1,234,567");
+        assert_eq!(ago(-5), "now");
+        assert_eq!(ago(59), "now");
+        assert_eq!(ago(61), "1 minute ago");
+        assert_eq!(ago(3 * 3_600), "3 hours ago");
+        assert_eq!(ago(86_400), "yesterday");
+        assert_eq!(ago(15 * 86_400), "2 weeks ago");
+        assert_eq!(ago(800 * 86_400), "2 years ago");
     }
 }

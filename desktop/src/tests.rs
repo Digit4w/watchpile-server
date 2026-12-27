@@ -541,3 +541,136 @@ fn a_new_title_goes_straight_into_its_piles(cx: &mut TestAppContext) {
     assert_eq!(names, ["Conforto", "Para o inverno"]);
     backend.close().unwrap();
 }
+
+/// Troca o texto de um campo e confirma.
+fn retype(id: impl Into<ElementId>, text: &str, window: &mut Window, cx: &mut App) {
+    window.click(id, cx);
+    window.press("secondary-a", cx);
+    window.input(text, cx);
+    window.press("enter", cx);
+}
+
+#[gpui_kit::test]
+fn opens_a_title_and_keeps_what_is_written_there(cx: &mut TestAppContext) {
+    let dir = TempDir::new("title");
+    let (backend, client) = signed_in(&dir, cx);
+    let id = add(&client, "anime", "Frieren", Some(28));
+    let entry = || client.entry(id as i64).unwrap();
+    let window = open(&backend, cx);
+    // Só a janela ativa avisa que o foco saiu de um campo.
+    update(window, cx, |window, _| window.activate_window());
+
+    // Um controle da carta não abre a obra que está embaixo dele.
+    update(window, cx, |window, cx| {
+        window.click(("more", id), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("title-name").is_none());
+        window.click(("open", id), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("title-name").label(), Some("Frieren"));
+        assert!(window.try_find(("entry", id)).is_none());
+        // Anime não registra tempo.
+        assert!(window.try_find("hours").is_none());
+        window.click("more", cx);
+    });
+    assert_eq!(entry().progress, 2);
+    update(window, cx, |window, cx| {
+        retype("progress", "12", window, cx)
+    });
+    // Sair do campo depois do Enter não soma de novo.
+    update(window, cx, |window, cx| retype("score", "8,25", window, cx));
+    update(window, cx, |window, cx| {
+        assert_eq!((entry().progress, entry().rating), (12, Some(8.3)));
+        // Além do total não vale, e o campo volta ao que era.
+        retype("progress", "99", window, cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(entry().progress, 12);
+        window.click("clear-score", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(entry().rating, None);
+        window.click("status", cx);
+    });
+    update(window, cx, |window, cx| {
+        window.click(crate::copy::entry::status(Status::OnHold), cx);
+    });
+    assert_eq!(entry().status, Status::OnHold);
+
+    // Quem sai antes de a nota se gravar sozinha não a perde.
+    update(window, cx, |window, cx| window.click("add-note", cx));
+    update(window, cx, |window, cx| window.input("Ver com a Bia", cx));
+    update(window, cx, |window, cx| window.click("back", cx));
+    assert_eq!(entry().notes.as_deref(), Some("Ver com a Bia"));
+    update(window, cx, |window, cx| {
+        assert!(window.find(("entry", id)).visible());
+        window.click(("open", id), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("notes-state").label(), Some("Saved"));
+        window.click("nav-library", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.find(("entry", id)).visible());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn hours_and_minutes_are_saved_together(cx: &mut TestAppContext) {
+    let dir = TempDir::new("time");
+    let (backend, client) = signed_in(&dir, cx);
+    let id = add(&client, "game", "Hades", None);
+    let spent = || client.entry(id as i64).unwrap().time_spent;
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| {
+        // Só a janela ativa avisa que o foco saiu de um campo.
+        window.activate_window();
+        window.click(("open", id), cx);
+    });
+    update(window, cx, |window, cx| {
+        // Jogo não tem o que contar.
+        assert!(window.try_find("progress").is_none());
+        window.click("hours", cx);
+        window.input("38", cx);
+        window.press("tab", cx);
+    });
+    assert_eq!(spent(), None);
+    update(window, cx, |window, cx| {
+        window.input("30", cx);
+        window.press("tab", cx);
+    });
+    assert_eq!(spent(), Some(38 * 60 + 30));
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn a_title_removed_from_its_own_screen_goes_back_to_the_list(cx: &mut TestAppContext) {
+    let dir = TempDir::new("title-gone");
+    let (backend, client) = signed_in(&dir, cx);
+    let frieren = add(&client, "anime", "Frieren", Some(28));
+    let berserk = add(&client, "manga", "Berserk", None);
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click(("open", frieren), cx));
+    update(window, cx, |window, cx| window.click("actions", cx));
+    update(window, cx, |window, cx| window.click("remove", cx));
+    update(window, cx, |window, cx| window.click("confirm-remove", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 title");
+        assert!(window.try_find(("entry", frieren)).is_none());
+        // Apagada noutro lugar com a lista ainda aberta aqui.
+        client.remove(berserk as i64).unwrap();
+        window.click(("open", berserk), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("title-name").is_none());
+        window.click("to-library", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("to-library").is_none());
+        assert!(window.try_find(("entry", berserk)).is_none());
+    });
+    backend.close().unwrap();
+}

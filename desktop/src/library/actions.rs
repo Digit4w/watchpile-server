@@ -16,7 +16,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use watchpile_server::api::Entry;
 
-const WIDTH: Pixels = px(256.);
+pub const WIDTH: Pixels = px(256.);
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Panel {
@@ -38,7 +38,7 @@ pub struct Open {
 
 /// O campo pede onde a pessoa está. O servidor recebe quanto falta até lá, e
 /// `None` é não haver o que gravar.
-fn progress_delta(typed: &str, progress: i64, total: Option<i64>) -> Option<i64> {
+pub fn progress_delta(typed: &str, progress: i64, total: Option<i64>) -> Option<i64> {
     let target: i64 = typed.trim().parse().ok()?;
     let fits = target >= 0 && total.is_none_or(|total| target <= total);
     (fits && target != progress).then(|| target - progress)
@@ -68,7 +68,7 @@ impl Library {
                 (input, changed)
             });
         let piles = (panel == Panel::Piles)
-            .then(|| cx.new(|cx| PilePicker::new(self.client.clone(), Some(id), window, cx)));
+            .then(|| cx.new(|cx| PilePicker::menu(self.client.clone(), id, window, cx)));
         self.open = Some(Open {
             id,
             panel,
@@ -80,6 +80,43 @@ impl Library {
 
     pub fn entry(&self, id: i64) -> Option<&Entry> {
         self.entries.iter().flatten().find(|entry| entry.id == id)
+    }
+
+    fn pick(&mut self, id: i64, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        match pick {
+            Pick::Open => self.visit(id, cx),
+            Pick::Edit => self.edit(id, window, cx),
+            Pick::Piles => self.show(id, Panel::Piles, window, cx),
+            Pick::Refresh => self.refresh(id, cx),
+            Pick::Remove => self.show(id, Panel::Confirm, window, cx),
+        }
+    }
+
+    fn panel(library: &Entity<Self>, id: i64, panel: Option<Panel>, cx: &App) -> Div {
+        let this = library.read(cx);
+        let owner = library.clone();
+        let back = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            owner.update(cx, |this, cx| this.show(id, Panel::Menu, window, cx));
+        };
+        let owner = library.clone();
+        match panel {
+            Some(Panel::Confirm) => confirm(
+                this.saving.contains(&id),
+                back,
+                move |_, _, cx| owner.update(cx, |this, cx| this.remove(id, cx)),
+                cx,
+            ),
+            Some(Panel::Piles) => {
+                let picker = this.open.as_ref().and_then(|open| open.piles.clone());
+                piles(picker, back, cx)
+            }
+            _ => div().children(this.entry(id).map(|entry| {
+                let pick = move |pick, window: &mut Window, cx: &mut App| {
+                    owner.update(cx, |this, cx| this.pick(id, pick, window, cx));
+                };
+                menu(entry, this.refreshing.contains(&id), true, pick, cx)
+            })),
+        }
     }
 
     fn target_delta(&self, id: i64, cx: &App) -> Option<i64> {
@@ -146,11 +183,7 @@ impl EntryView<'_> {
             .on_open_change(toggle(library, id, Panel::Menu))
             .w(WIDTH)
             .p_1()
-            .content(move |_, _, cx| match panel {
-                Some(Panel::Confirm) => confirm(&content, id, cx).into_any_element(),
-                Some(Panel::Piles) => piles(&content, id, cx).into_any_element(),
-                _ => menu(&content, id, cx).into_any_element(),
-            })
+            .content(move |_, _, cx| Library::panel(&content, id, panel, cx))
     }
 }
 
@@ -248,12 +281,28 @@ fn tracking(library: &Entity<Library>, id: i64, cx: &App) -> Option<impl IntoEle
     )
 }
 
-fn menu(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<> {
-    let this = library.read(cx);
+/// O que o menu de uma obra oferece. É o mesmo em toda tela.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pick {
+    Open,
+    Edit,
+    Piles,
+    Refresh,
+    Remove,
+}
+
+/// Quem é dono do menu decide o que cada escolha faz.
+pub fn menu(
+    entry: &Entry,
+    refreshing: bool,
+    // Na tela da própria obra não há para onde ir.
+    opens: bool,
+    pick: impl Fn(Pick, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> Div {
     // Só tem capa a obra ligada a um provedor, e é dele que se relê.
-    let linked = this.entry(id).is_some_and(|entry| entry.art.is_some());
-    let refreshing = this.refreshing.contains(&id);
-    let action = if linked && !refreshing {
+    let linked = entry.art.is_some();
+    let refresh = if linked && !refreshing {
         Action::Ready
     } else {
         Action::Unavailable
@@ -263,38 +312,35 @@ fn menu(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<
     } else {
         copy::REFRESH
     };
-    let [edit, stack, refresh, remove] = [(); 4].map(|()| library.clone());
+    let on = |value: Pick| {
+        let pick = pick.clone();
+        move |_: &ClickEvent, window: &mut Window, cx: &mut App| pick(value, window, cx)
+    };
+    let ready = Action::Ready;
     div()
-        .child(
-            menu_item("edit", "icons/pencil.svg", copy::EDIT, Action::Ready, cx).on_click(
-                move |_, window, cx| edit.update(cx, |this, cx| this.edit(id, window, cx)),
-            ),
-        )
-        .child(
-            menu_item(
-                "add-to-pile",
-                "pile-add.svg",
-                copy::ADD_TO_PILE,
-                Action::Ready,
-                cx,
+        .when(opens, |this| {
+            this.child(
+                menu_item("open", "icons/external-link.svg", copy::OPEN, ready, cx)
+                    .on_click(on(Pick::Open)),
             )
-            .child(div().flex_1())
-            .child(icon("icons/chevron-right.svg", 12., cx.palette().muted))
-            .on_click(move |_, window, cx| {
-                stack.update(cx, |this, cx| this.show(id, Panel::Piles, window, cx));
-            }),
+            .child(menu_separator(cx))
+        })
+        .child(
+            menu_item("edit", "icons/pencil.svg", copy::EDIT, ready, cx).on_click(on(Pick::Edit)),
         )
         .child(
-            menu_item("refresh", "icons/refresh-cw.svg", label, action, cx)
+            menu_item("add-to-pile", "pile-add.svg", copy::ADD_TO_PILE, ready, cx)
+                .child(div().flex_1())
+                .child(icon("icons/chevron-right.svg", 12., cx.palette().muted))
+                .on_click(on(Pick::Piles)),
+        )
+        .child(
+            menu_item("refresh", "icons/refresh-cw.svg", label, refresh, cx)
                 .when(!linked, |this| {
                     this.tooltip(hint(copy::REFRESH_UNAVAILABLE))
                 })
                 // O menu fica: a resposta ao clique é o próprio item.
-                .when(action == Action::Ready, |this| {
-                    this.on_click(move |_, _, cx| {
-                        refresh.update(cx, |this, cx| this.refresh(id, cx));
-                    })
-                }),
+                .when(refresh == ready, |this| this.on_click(on(Pick::Refresh))),
         )
         .child(menu_separator(cx))
         .child(
@@ -305,30 +351,30 @@ fn menu(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<
                 Action::Destructive,
                 cx,
             )
-            .on_click(move |_, window, cx| {
-                remove.update(cx, |this, cx| this.show(id, Panel::Confirm, window, cx));
-            }),
+            .on_click(on(Pick::Remove)),
         )
 }
 
-fn piles(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<> {
-    let picker = library.read(cx).open.as_ref();
-    let picker = picker.and_then(|open| open.piles.clone());
-    let back = library.clone();
+pub fn piles(
+    picker: Option<Entity<PilePicker>>,
+    back: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
     div()
         .flex()
         .flex_col()
         .gap_1()
-        .child(menu_back(cx).on_click(move |_, window, cx| {
-            back.update(cx, |this, cx| this.show(id, Panel::Menu, window, cx));
-        }))
+        .child(menu_back(cx).on_click(back))
         .children(picker)
 }
 
-fn confirm(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<> {
+pub fn confirm(
+    busy: bool,
+    cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
     let palette = cx.palette();
-    let busy = library.read(cx).saving.contains(&id);
-    let (cancel, remove) = (library.clone(), library.clone());
     div()
         .p_2()
         .flex()
@@ -360,9 +406,7 @@ fn confirm(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + u
                         .text_color(palette.muted)
                         .hover(|style| style.bg(palette.raised).text_color(palette.ink))
                         .child(copy::CANCEL)
-                        .on_click(move |_, window, cx| {
-                            cancel.update(cx, |this, cx| this.show(id, Panel::Menu, window, cx));
-                        }),
+                        .on_click(cancel),
                 )
                 .child(
                     pressable("confirm-remove", copy::REMOVE_CONFIRM, !busy, cx)
@@ -374,9 +418,7 @@ fn confirm(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + u
                         .child(copy::REMOVE_CONFIRM)
                         .when(!busy, |this| {
                             this.hover(|style| style.bg(palette.danger.opacity(0.2)))
-                                .on_click(move |_, _, cx| {
-                                    remove.update(cx, |this, cx| this.remove(id, cx));
-                                })
+                                .on_click(remove)
                         }),
                 ),
         )

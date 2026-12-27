@@ -56,11 +56,11 @@ struct Results {
     cached: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct ProviderInfo {
-    slug: String,
-    name: String,
-    attribution: Option<String>,
+    pub slug: String,
+    pub name: String,
+    pub attribution: Option<String>,
 }
 
 impl From<&Provider> for ProviderInfo {
