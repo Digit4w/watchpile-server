@@ -13,6 +13,7 @@ mod copy;
 mod home;
 mod library;
 mod login;
+mod piles;
 mod prefs;
 mod setup;
 mod shell;

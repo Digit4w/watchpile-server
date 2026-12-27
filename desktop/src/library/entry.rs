@@ -595,6 +595,13 @@ pub fn cover(
             .object_fit(ObjectFit::Cover)
             .into_any_element();
     }
+    letter(title, at, initial, cx)
+        .rounded(radius)
+        .into_any_element()
+}
+
+/// A inicial de um título, no lugar da capa que não há.
+pub fn letter(title: &str, at: Size<Pixels>, initial: f32, cx: &App) -> Div {
     let palette = cx.palette();
     let letter = title.chars().next();
     div()
@@ -604,7 +611,6 @@ pub fn cover(
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(radius)
         .bg(linear_gradient(
             135.,
             linear_color_stop(palette.raised, 0.),
@@ -614,7 +620,6 @@ pub fn cover(
         .font_weight(FontWeight::MEDIUM)
         .text_color(palette.faint)
         .children(letter.map(|letter| letter.to_uppercase().to_string()))
-        .into_any_element()
 }
 
 /// O clique para no controle, e não abre a obra que está embaixo.

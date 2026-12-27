@@ -17,6 +17,7 @@ pub mod app {
 pub mod nav {
     pub const HOME: &str = "Home";
     pub const LIBRARY: &str = "Library";
+    pub const PILES: &str = "Piles";
 }
 
 pub mod account {
@@ -427,8 +428,16 @@ pub fn number(value: i64) -> String {
     grouped
 }
 
+/// Há quanto tempo foi este instante.
+pub fn since(iso: &str) -> String {
+    let seconds = chrono::DateTime::parse_from_rfc3339(iso)
+        .map(|then| (chrono::Utc::now() - then.to_utc()).num_seconds())
+        .unwrap_or_default();
+    ago(seconds)
+}
+
 /// "2 hours ago", com a palavra que se diz quando há uma: "yesterday".
-pub fn ago(seconds: i64) -> String {
+fn ago(seconds: i64) -> String {
     const UNITS: [(&str, i64, Option<&str>); 6] = [
         ("year", 365 * 86_400, Some("last year")),
         ("month", 30 * 86_400, Some("last month")),
@@ -470,6 +479,60 @@ pub mod piles {
 
     pub fn remove(name: &str) -> String {
         format!("Remove {name}")
+    }
+}
+
+/// A tela das pilhas.
+pub mod pile_list {
+    use super::library;
+    use crate::widgets::Question;
+    use watchpile_server::api::PileSort;
+
+    pub const SEARCH: &str = "Search piles";
+    pub const COLUMN_NAME: &str = "NAME";
+    pub const COLUMN_DESCRIPTION: &str = "DESCRIPTION";
+    pub const COLUMN_TITLES: &str = "TITLES";
+    pub const COLUMN_UPDATED: &str = "UPDATED";
+
+    pub const NAME: &str = "Name";
+    pub const NAME_PLACEHOLDER: &str = "Currently watching";
+    pub const NAME_HINT: &str = "Cover and description come later, from the pile itself.";
+    pub const CREATE: &str = "Create pile";
+
+    pub const ACTIONS: &str = "Pile actions";
+    pub const DELETE: &str = "Delete pile";
+    pub const DELETING: Question = Question {
+        title: "Delete this pile?",
+        body: "The pile goes away. The titles in it stay in your library.",
+        confirm: "Delete",
+    };
+
+    pub const EMPTY: &str = "You don't have a pile yet";
+    pub const EMPTY_BODY: &str = "A pile is a group you make by hand — a queue, a rewatch, the list you keep for someone else. Your titles do not need one to exist.";
+    pub const NO_MATCH: &str = "No pile matches";
+    pub const NO_MATCH_BODY: &str =
+        "No pile by that name. Titles live in your library, and the search there finds them.";
+    pub const CLEAR: &str = "Clear search";
+
+    pub fn count(total: usize) -> String {
+        format!("{total} {}", if total == 1 { "pile" } else { "piles" })
+    }
+
+    pub fn count_filtered(showing: usize, total: usize) -> String {
+        format!("{showing} of {}", count(total))
+    }
+
+    pub fn titles(count: i64) -> String {
+        library::count(count.try_into().unwrap_or_default())
+    }
+
+    pub const fn sort(sort: PileSort) -> &'static str {
+        match sort {
+            PileSort::Updated => "Recently updated",
+            PileSort::Added => "Recently added",
+            PileSort::Name => "Name A–Z",
+            PileSort::Size => "Most titles",
+        }
     }
 }
 

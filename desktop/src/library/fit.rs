@@ -13,17 +13,26 @@ pub struct Grid {
 impl Grid {
     pub fn new(width: f32, small: bool) -> Self {
         // `--spacing-card-poster*`: altura fixa, largura elástica.
-        let (min, max, height, gap) = if small {
-            (100., 112.5, 150., 12.)
+        if small {
+            Self::fill(width, (100., 112.5), 12., |_| 150.)
         } else {
-            (133.33, 150., 200., 16.)
-        };
+            Self::fill(width, (133.33, 150.), 16., |_| 200.)
+        }
+    }
+
+    /// Os quadrados das pilhas, da largura das cartas.
+    pub fn squares(width: f32) -> Self {
+        Self::fill(width, (133.33, 150.), 20., |side| side)
+    }
+
+    fn fill(width: f32, (min, max): (f32, f32), gap: f32, height: fn(f32) -> f32) -> Self {
         let columns = ((width + gap) / (min + gap)).floor().max(1.);
         let slot = (width - gap * (columns - 1.)) / columns;
+        let side = slot.min(max);
         Self {
             columns: columns as usize,
             slot,
-            card: size(px(slot.min(max)), px(height)),
+            card: size(px(side), px(height(side))),
             gap,
         }
     }

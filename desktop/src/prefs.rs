@@ -16,6 +16,8 @@ pub enum ViewMode {
 
 impl ViewMode {
     pub const ALL: [Self; 4] = [Self::CompactList, Self::List, Self::CompactGrid, Self::Grid];
+    /// Uma pilha se reconhece pelo nome, e na grade compacta ele não cabe.
+    pub const PILES: [Self; 3] = [Self::CompactList, Self::List, Self::Grid];
 
     pub fn is_list(self) -> bool {
         matches!(self, Self::CompactList | Self::List)
@@ -35,6 +37,7 @@ impl ViewMode {
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
     pub library_view: ViewMode,
+    pub piles_view: ViewMode,
 }
 
 impl Prefs {
@@ -46,8 +49,11 @@ impl Prefs {
             .unwrap_or_default()
     }
 
-    pub fn save(&self, dir: &Path) {
-        let saved = serde_json::to_vec_pretty(self)
+    /// Muda uma escolha, e só ela: cada tela cuida da sua.
+    pub fn change(dir: &Path, change: impl FnOnce(&mut Self)) {
+        let mut prefs = Self::load(dir);
+        change(&mut prefs);
+        let saved = serde_json::to_vec_pretty(&prefs)
             .map_err(std::io::Error::from)
             .and_then(|bytes| std::fs::write(dir.join(FILE), bytes));
         if let Err(error) = saved {

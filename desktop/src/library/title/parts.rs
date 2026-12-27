@@ -2,7 +2,7 @@
 //! é só do provedor.
 use crate::assets::icon;
 use crate::client::is_web;
-use crate::copy::{ago, number, title as copy};
+use crate::copy::{number, since, title as copy};
 use crate::library::PADDING;
 use crate::library::entry::type_icon;
 use crate::shell::SIDEBAR;
@@ -190,13 +190,6 @@ pub fn links(details: &Details, cx: &App) -> Option<Div> {
     )
 }
 
-/// Há quantos segundos.
-fn age(iso: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc3339(iso)
-        .map(|then| (chrono::Utc::now() - then.to_utc()).num_seconds())
-        .unwrap_or_default()
-}
-
 /// O que o provedor diz da obra, em linhas.
 pub fn known(details: &Details, info: Option<&MediaType>, cx: &App) -> Option<Div> {
     let mut rows = vec![
@@ -311,7 +304,7 @@ pub fn header(header: Header, cx: &App) -> Vec<Div> {
     let synopsis = details.and_then(|details| details.synopsis.clone());
     let missing = (synopsis.is_none() && settled).then_some(copy::NO_SYNOPSIS);
     let saved = saved.map(|saved| {
-        let text = copy::snapshot(&ago(age(&saved.fetched_at)), saved.reason);
+        let text = copy::snapshot(&since(&saved.fetched_at), saved.reason);
         div().flex().child(
             div()
                 .id("saved-copy")

@@ -8,11 +8,11 @@ use crate::copy::{entry, library as copy, nav};
 use crate::prefs::ViewMode;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{
-    Pressable, chip, chip_tint, hint, menu_back, menu_row, menu_section, menu_separator, pressable,
+    LABELS_MAIN, Pressable, chip, chip_tint, menu_back, menu_row, menu_section, menu_separator,
+    pressable, sort_and_view, top, view_modes,
 };
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::popover::{Popover, PopoverState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -23,8 +23,6 @@ const CHIP_TEXT: Pixels = px(14.);
 /// Respiro e borda de um chip, e o que um ícone acrescenta a ele.
 const CHIP_FRAME: f32 = 26.;
 const CHIP_ICON: f32 = 14. + 6.;
-/// A largura do conteúdo a partir da qual o botão de acrescentar diz o que faz.
-const LABELS_ADD: f32 = 600.;
 
 const SORTS: [Sort; 4] = [Sort::Updated, Sort::Added, Sort::Title, Sort::Rating];
 
@@ -53,51 +51,15 @@ impl Library {
             .border_b_1()
             .border_color(palette.line)
             .child(
-                div()
-                    .h(px(72.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(nav::LIBRARY),
-                    )
-                    .child(
-                        div()
-                            .id("count")
-                            .flex_none()
-                            .text_size(px(14.))
-                            .text_color(palette.faint)
-                            .when_some(count, |this, count| {
-                                this.role(Role::Label)
-                                    .aria_label(count.clone())
-                                    .child(count)
-                            })
-                            .test_support(),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        // Na janela estreita quem cede espaço é a busca.
-                        div().w(px(224.)).min_w(px(120.)).child(
-                            Input::new(&self.search)
-                                .id("search")
-                                .aria_label(copy::SEARCH)
-                                .cleanable(true)
-                                .prefix(icon("icons/search.svg", 15., palette.faint)),
-                        ),
-                    )
+                top(nav::LIBRARY, count, &self.search, copy::SEARCH, cx)
                     .child(self.menu(cx))
                     .child(
-                        // Sem o rótulo, ele cabe na menor janela.
                         Button::new("add-entry")
                             .primary()
                             .flex_none()
                             .accessibility_label(copy::ADD)
                             .icon(Icon::empty().path("icons/plus.svg"))
-                            .when(width >= LABELS_ADD, |this| this.label(copy::ADD))
+                            .when(width >= LABELS_MAIN, |this| this.label(copy::ADD))
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     ),
             )
@@ -168,22 +130,8 @@ impl Library {
     }
 
     fn menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = cx.palette();
         let (library, content) = (cx.entity(), cx.entity());
-        let trigger = Button::new("library-menu")
-            .ghost()
-            .flex_none()
-            .accessibility_label(copy::MENU)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_size(px(14.))
-                    .text_color(palette.muted)
-                    .child(copy::sort(self.sort))
-                    .child(icon(self.view.icon(), 16., palette.muted)),
-            );
+        let trigger = sort_and_view("library-menu", copy::sort(self.sort), self.view, cx);
         Popover::new("library-menu-content")
             .anchor(Anchor::TopRight)
             .trigger(trigger)
@@ -285,7 +233,6 @@ impl Menu {
     }
 
     fn root(&self, cx: &App) -> impl IntoElement {
-        let palette = cx.palette();
         let library = self.library.read(cx);
         let (sort, view) = (library.sort, library.view);
         let status = library
@@ -319,27 +266,12 @@ impl Menu {
             }))
             .child(menu_separator(cx))
             .child(menu_section(copy::VIEW_AS, cx))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .px_1()
-                    .children(ViewMode::ALL.map(|value| {
-                        let (label, on) = (copy::view(value), value == view);
-                        pressable(label, label, true, cx)
-                            .role(Role::MenuItemRadio)
-                            .aria_toggled(on.into())
-                            .size_9()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .tooltip(hint(label))
-                            .when(on, |this| this.bg(palette.ink))
-                            .when(!on, |this| this.hover(|style| style.bg(palette.raised)))
-                            .child(icon(value.icon(), 16., chip_tint(on, cx)))
-                            .on_click(self.choose(move |this, cx| this.set_view(value, cx)))
-                    })),
-            )
+            .child(view_modes(
+                &ViewMode::ALL,
+                view,
+                |value| self.choose(move |this, cx| this.set_view(value, cx)),
+                cx,
+            ))
     }
 
     fn list(&self, title: &'static str, cx: &App) -> Div {
