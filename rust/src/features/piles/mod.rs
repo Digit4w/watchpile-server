@@ -28,17 +28,17 @@ pub fn router() -> Router<App> {
 }
 
 /// Uma pilha sem dizer de quem ela é, e sem os bytes da capa.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pile {
-    id: i64,
-    name: String,
-    description: Option<String>,
-    remove_when_completed: bool,
-    pinned_at: Option<String>,
-    created_at: String,
-    updated_at: String,
-    has_cover: bool,
+    pub id: i64,
+    pub name: String,
+    pub description: Option<String>,
+    pub remove_when_completed: bool,
+    pub pinned_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub has_cover: bool,
 }
 
 impl Pile {

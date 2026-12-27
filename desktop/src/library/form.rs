@@ -1,9 +1,10 @@
 //! A folha que acrescenta uma obra digitada, ou conserta o que se digitou.
 use super::Library;
 use super::entry::{STATUSES, type_icon};
+use super::piles::PilePicker;
 use crate::assets::icon;
 use crate::client::Client;
-use crate::copy::{entry, form as copy, library};
+use crate::copy::{entry, form as copy, library, piles};
 use crate::theme::ActivePalette as _;
 use crate::widgets::{Pressable, chip, chip_tint};
 use gpui_kit::component::Disableable as _;
@@ -21,6 +22,7 @@ const WIDTH: Pixels = px(320.);
 enum Subject {
     New {
         status: Status,
+        piles: Entity<PilePicker>,
     },
     Existing {
         entry: Box<Entry>,
@@ -158,7 +160,10 @@ impl EntryForm {
         }
         let mut body = json!({ "mediaType": media_type, "title": title, "total": total });
         match &self.subject {
-            Subject::New { status } => body["status"] = json!(status),
+            Subject::New { status, piles } => {
+                body["status"] = json!(status);
+                body["pileIds"] = json!(piles.read(cx).picked());
+            }
             Subject::Existing { entry, .. } => {
                 let same = title == entry.title
                     && *media_type == entry.media_type
@@ -323,7 +328,11 @@ impl Render for EntryForm {
             .and_then(|info| info.resolved.progress_unit.as_deref());
         let total = copy::total(unit);
         let status = match self.subject {
-            Subject::New { status } => Some(status),
+            Subject::New { status, .. } => Some(status),
+            Subject::Existing { .. } => None,
+        };
+        let picker = match &self.subject {
+            Subject::New { piles, .. } => Some(piles.clone()),
             Subject::Existing { .. } => None,
         };
         div()
@@ -354,7 +363,12 @@ impl Render for EntryForm {
                         cx,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.subject = Subject::New { status };
+                        if let Subject::New {
+                            status: current, ..
+                        } = &mut this.subject
+                        {
+                            *current = status;
+                        }
                         cx.notify();
                     }))
                 });
@@ -369,6 +383,9 @@ impl Render for EntryForm {
                         .child(Input::new(&self.total).id("entry-total").aria_label(total))
                         .child(hint(copy::TOTAL_HINT, cx)),
                 )
+            })
+            .when_some(picker, |this, picker| {
+                this.child(field(piles::LABEL, cx).child(picker))
             })
             .when(self.failed, |this| {
                 let error = self.words().failed;
@@ -391,6 +408,7 @@ impl Library {
         let types = self.offered(None).cloned().collect();
         let subject = Subject::New {
             status: Status::Watching,
+            piles: cx.new(|cx| PilePicker::new(self.client.clone(), None, window, cx)),
         };
         self.open_form(subject, types, window, cx, |this, _, cx| {
             // A lista ganhou um item, então a ordem se refaz.

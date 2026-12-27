@@ -449,3 +449,95 @@ fn asks_to_sign_in_again_when_the_session_is_gone(cx: &mut TestAppContext) {
     });
     backend.close().unwrap();
 }
+
+#[gpui_kit::test]
+fn puts_a_title_in_piles_from_the_menu(cx: &mut TestAppContext) {
+    let dir = TempDir::new("piles");
+    let (backend, client) = signed_in(&dir, cx);
+    let entry = add(&client, "anime", "Frieren", Some(28));
+    let [first, second] = ["Conforto", "Longas"].map(|name| client.create_pile(name).unwrap().id);
+    client.set_in_pile(entry as i64, first, true).unwrap();
+    let window = open(&backend, cx);
+    let inside = || {
+        let piles = client.piles_of(entry as i64).unwrap();
+        piles.into_iter().map(|pile| pile.name).collect::<Vec<_>>()
+    };
+
+    update(window, cx, |window, cx| {
+        window.click(("actions", entry), cx)
+    });
+    update(window, cx, |window, cx| window.click("add-to-pile", cx));
+    let mut before = None;
+    update(window, cx, |window, cx| {
+        before = Some(window.find(("pile", second as usize)).bounds());
+        window.click(("pile", second as usize), cx);
+    });
+    assert_eq!(inside(), ["Conforto", "Longas"]);
+    update(window, cx, |window, cx| {
+        // A linha fica onde estava, para o mouse não acertar a vizinha.
+        assert_eq!(
+            Some(window.find(("pile", second as usize)).bounds()),
+            before
+        );
+        window.click(("pile", first as usize), cx);
+    });
+    assert_eq!(inside(), ["Longas"]);
+
+    update(window, cx, |window, cx| window.click("new-pile", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("pile-name").focused(), Some(true));
+        window.input("Para o inverno", cx);
+    });
+    update(window, cx, |window, cx| window.press("enter", cx));
+    assert_eq!(inside(), ["Longas", "Para o inverno"]);
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("pile-name").is_none());
+        window.click("menu-back", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.find("add-to-pile").visible());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn a_new_title_goes_straight_into_its_piles(cx: &mut TestAppContext) {
+    let dir = TempDir::new("form-piles");
+    let (backend, client) = signed_in(&dir, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let [kept, dropped] = ["Conforto", "Longas"].map(|name| client.create_pile(name).unwrap().id);
+    let window = open(&backend, cx);
+
+    update(window, cx, |window, cx| window.click("add-first", cx));
+    update(window, cx, |window, cx| {
+        window.input("Frieren", cx);
+        window.click("add-to-pile", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("find-pile").focused(), Some(true));
+        window.click(("pile", kept as usize), cx);
+        window.click(("pile", dropped as usize), cx);
+        window.click("find-pile", cx);
+    });
+    update(window, cx, |window, cx| {
+        // Uma pilha que já existe não se cria de novo.
+        window.input("conforto", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("create-pile").is_none());
+        window.press("secondary-a", cx);
+        window.input("Para o inverno", cx);
+    });
+    update(window, cx, |window, cx| window.click("create-pile", cx));
+    update(window, cx, |window, cx| {
+        // Criar escolhe a pilha e fecha o painel. A folha continua.
+        assert!(window.try_find("find-pile").is_none());
+        window.click(("picked", dropped as usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("save-entry", cx));
+    let entries = client.entries(&Filters::default(), Sort::Title).unwrap();
+    let piles = client.piles_of(entries[0].id).unwrap();
+    let names: Vec<_> = piles.iter().map(|pile| pile.name.as_str()).collect();
+    assert_eq!(names, ["Conforto", "Para o inverno"]);
+    backend.close().unwrap();
+}

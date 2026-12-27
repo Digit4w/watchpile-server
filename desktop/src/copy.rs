@@ -68,6 +68,7 @@ pub mod entry {
 
     pub const MORE_ACTIONS: &str = "More actions";
     pub const EDIT: &str = "Edit title";
+    pub const ADD_TO_PILE: &str = "Add to pile";
     pub const REFRESH: &str = "Refresh data";
     pub const REFRESHING: &str = "Refreshing…";
     pub const REFRESH_UNAVAILABLE: &str = "No provider linked to refresh from";
@@ -104,7 +105,7 @@ pub mod form {
 
     pub const ADD: Copy = Copy {
         title: "Add a title",
-        body: "It goes into your library.",
+        body: "It goes into your library, and into any piles you pick.",
         submit: "Add to library",
         failed: "Couldn't add it. Try again.",
     };
@@ -124,6 +125,31 @@ pub mod form {
 
     pub fn type_locked(provider: &str) -> String {
         format!("The type came from {provider} and cannot change while the link exists.")
+    }
+}
+
+/// As pilhas de uma obra.
+pub mod piles {
+    pub const LABEL: &str = "Piles";
+    pub const OPEN: &str = "Add to a pile";
+    pub const SAVED_IN: &str = "Saved in";
+    pub const SAVED_NOWHERE: &str = "Not in any pile yet.";
+    pub const NONE: &str = "You don't have a pile yet.";
+    pub const NONE_YET: &str = "No piles yet. Type a name to create one.";
+    pub const FIND: &str = "Find a pile";
+    pub const FIND_OR_CREATE: &str = "Find or create a pile";
+    pub const NO_MATCH: &str = "No pile by that name.";
+    pub const NEW: &str = "New pile";
+    pub const NEW_NAME: &str = "Name it";
+    pub const CREATE: &str = "Create";
+    pub const CREATE_FAILED: &str = "Couldn't create the pile. Try again.";
+
+    pub fn create(name: &str) -> String {
+        format!("Create “{name}”")
+    }
+
+    pub fn remove(name: &str) -> String {
+        format!("Remove {name}")
     }
 }
 

@@ -8,7 +8,7 @@ use crate::copy::{entry, library as copy, nav};
 use crate::prefs::ViewMode;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{
-    Pressable, chip, chip_tint, hint, menu_row, menu_section, menu_separator, pressable,
+    Pressable, chip, chip_tint, hint, menu_back, menu_row, menu_section, menu_separator, pressable,
 };
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -340,22 +340,8 @@ impl Menu {
     }
 
     fn list(&self, title: &'static str, cx: &App) -> Div {
-        let palette = cx.palette();
         div()
-            .child(
-                pressable("menu-back", copy::BACK, true, cx)
-                    .h_9()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .text_size(px(14.))
-                    .text_color(palette.muted)
-                    .hover(|style| style.bg(palette.raised).text_color(palette.ink))
-                    .child(icon("icons/chevron-left.svg", 14., palette.muted))
-                    .child(copy::BACK)
-                    .on_click(self.show(None)),
-            )
+            .child(menu_back(cx).on_click(self.show(None)))
             .child(menu_section(title, cx))
     }
 
