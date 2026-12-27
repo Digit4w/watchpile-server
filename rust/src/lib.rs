@@ -1,6 +1,7 @@
 //! O servidor do Watchpile em Rust. Por que ele existe e o que falta estão no
 //! `README.md` ao lado.
 
+pub mod api;
 pub mod config;
 mod db;
 mod error;

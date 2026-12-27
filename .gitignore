@@ -33,3 +33,6 @@ data/logs-test/
 
 # build do servidor em Rust (`rust/README.md`)
 rust/target/
+
+# build do desktop em Rust (`desktop/README.md`)
+desktop/target/

@@ -33,6 +33,10 @@ imagem do Docker roda o de Rust, e o app de desktop roda o de Node**, até exist
 desktop em Rust. Defeito nos dois se corrige nos dois. O que já foi portado, como se confere e
 o que muda de propósito estão em [`rust/README.md`](rust/README.md).
 
+**O desktop em Rust está nascendo em `desktop/`**, tela a tela, com o servidor de
+`rust/` dentro do mesmo processo. Ele ainda não sai nas releases. O que já existe, e
+as regras de lá, estão em [`desktop/README.md`](desktop/README.md).
+
 ## Estrutura
 
 ```
