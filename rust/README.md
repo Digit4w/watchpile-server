@@ -63,8 +63,6 @@ continua nascendo do `drizzle-kit`, e vale para os dois.
 | `occurredAt: null` | grava 1970 | conta como ausente: agora |
 | `occurredAt` sem fuso, ou o `updated_at` do CSV | hora local do servidor | UTC |
 | `occurredAt` que não é ISO 8601 (`2020`, `Sat, 02 May 2020`) | adivinha | 400 |
-| Jogo do IGDB sem data de lançamento | é de 1970 | fica sem ano |
-| Testar outras credenciais de quem troca chave por token | usa o token das antigas | troca pelas que foram digitadas |
 | A carta e o aquecimento pedem a mesma arte juntos | duas idas ao provedor | uma |
 | Número do provedor com mais de 19 dígitos | repassa | conta como desconhecido |
 | `updated_at` do CSV que não é ISO 8601 | adivinha | vale a hora do import |

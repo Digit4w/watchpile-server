@@ -26,6 +26,9 @@ import { logger } from '../../lib/logger.js'
 
 type Stored = {
   token: string
+  /** O par que o obteve: token de outro par não prova nada sobre este. */
+  clientId: string
+  clientSecret: string
   /** Instante em que ele deixa de ser usado por aqui, não o que a Twitch diz. */
   expiraEm: number
 }
@@ -91,7 +94,12 @@ export async function tokenFor({
   agora?: number
 }): Promise<TokenOutcome> {
   const stored = tokens.get(providerSlug)
-  if (stored && stored.expiraEm > agora) {
+  if (
+    stored &&
+    stored.clientId === clientId &&
+    stored.clientSecret === clientSecret &&
+    stored.expiraEm > agora
+  ) {
     return { ok: true, token: stored.token }
   }
 
@@ -151,6 +159,8 @@ export async function tokenFor({
   if (seconds !== undefined) {
     tokens.set(providerSlug, {
       token,
+      clientId,
+      clientSecret,
       expiraEm: agora + Math.max(0, seconds * 1000 - SLACK_MS),
     })
   }
