@@ -5,17 +5,16 @@ mod fit;
 mod form;
 mod header;
 mod piles;
+mod shelf;
 pub mod title;
 
-use crate::art::Covers;
 use crate::client::{Client, Failure, Filters, Result};
 use crate::copy::{error, library as copy};
 use crate::prefs::{Prefs, ViewMode};
 use crate::shell::SIDEBAR;
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::notice;
-use actions::Open;
-use entry::{EntryView, column_labels};
+use entry::column_labels;
 use fit::Grid;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -24,12 +23,15 @@ use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use header::Axis;
-use std::collections::HashSet;
+use shelf::{Shelf, Vocabulary};
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 use watchpile_server::api::{Entry, MediaType, Sort};
 
 const PADDING: f32 = 32.;
+/// A capa de uma linha da lista.
+const ROW_COVER: Size<Pixels> = size(px(36.), px(54.));
 /// Quanto a digitação espera antes de virar busca.
 const TYPING: Duration = Duration::from_millis(250);
 /// O esqueleto só aparece se a resposta demorar, e aí fica o bastante para ser visto.
@@ -47,28 +49,20 @@ pub enum Event {
 pub struct Library {
     client: Client,
     search: Entity<InputState>,
-    covers: Entity<Covers>,
-    types: Vec<MediaType>,
-    hidden: Vec<String>,
+    /// As obras da lista. Vazia até a primeira resposta, e depois a lista anterior fica
+    /// na tela enquanto a próxima não chega.
+    shelf: Entity<Shelf>,
     filters: Filters,
     sort: Sort,
     prefs: Prefs,
     view: ViewMode,
     axis: Option<Axis>,
-    /// `None` até a primeira resposta. Depois a lista anterior fica na tela
-    /// enquanto a próxima não chega.
-    entries: Option<Vec<Entry>>,
     total: Option<usize>,
     failed: bool,
     skeleton: bool,
-    /// As obras com uma escrita no ar.
-    saving: HashSet<i64>,
-    /// As que estão sendo relidas no provedor, o que leva segundos.
-    refreshing: HashSet<i64>,
-    open: Option<Open>,
     scroll: UniformListScrollHandle,
     loading: Task<()>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<Event> for Library {}
@@ -76,7 +70,7 @@ impl EventEmitter<Event> for Library {}
 impl Library {
     pub fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(copy::SEARCH));
-        let covers = cx.new(|_| Covers::new(client.clone()));
+        let shelf = cx.new(|cx| Shelf::new(client.clone(), cx));
         let subscriptions = [
             cx.subscribe(&search, |this, search, event: &InputEvent, cx| {
                 let text = search.read(cx).value();
@@ -85,27 +79,29 @@ impl Library {
                     this.reload(TYPING, cx);
                 }
             }),
-            cx.observe(&covers, |_, _, cx| cx.notify()),
+            cx.observe(&shelf, |_, _, cx| cx.notify()),
+            cx.subscribe(&shelf, |this, _, event: &shelf::Event, cx| match event {
+                shelf::Event::Open(entry, types) => {
+                    cx.emit(Event::Open(entry.clone(), types.clone()));
+                }
+                shelf::Event::Removed(_) => this.count_one_less(cx),
+                shelf::Event::Stale => this.reload(Duration::ZERO, cx),
+                shelf::Event::Changed(_) | shelf::Event::Cover(_) => {}
+            }),
         ];
         let prefs = Prefs::load(&client.data_dir);
         let mut this = Self {
             client,
             search,
-            covers,
-            types: Vec::new(),
-            hidden: Vec::new(),
+            shelf,
             filters: Filters::default(),
             sort: Sort::default(),
             view: prefs.library_view,
             prefs,
             axis: None,
-            entries: None,
             total: None,
             failed: false,
             skeleton: false,
-            saving: HashSet::new(),
-            refreshing: HashSet::new(),
-            open: None,
             scroll: UniformListScrollHandle::new(),
             loading: Task::ready(()),
             _subscriptions: subscriptions,
@@ -118,26 +114,22 @@ impl Library {
     /// resposta velha não disputa a tela com a nova.
     fn reload(&mut self, wait: Duration, cx: &mut Context<Self>) {
         let (client, filters, sort) = (self.client.clone(), self.filters.clone(), self.sort);
-        let vocabulary = self.types.is_empty();
+        let unknown = self.shelf.read(cx).vocabulary.is_empty();
         self.failed = false;
-        self.open = None;
+        self.shelf.update(cx, |shelf, cx| shelf.close_panel(cx));
         self.loading = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let whole = !filters.any();
             let asking = cx.background_spawn(async move {
-                let types = if vocabulary {
-                    Some((client.media_types()?, client.visibility()?.hidden))
-                } else {
-                    None
-                };
-                Ok((types, client.entries(&filters, sort)?))
+                let vocabulary = unknown.then(|| Vocabulary::load(&client)).transpose()?;
+                Ok((vocabulary, client.entries(&filters, sort)?))
             });
             let skeleton = this
                 .update(cx, |_, cx| {
                     cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(SKELETON_AFTER).await;
                         this.update(cx, |this, cx| {
-                            this.skeleton = this.entries.is_none();
+                            this.skeleton = this.shelf.read(cx).entries.is_none();
                             cx.notify();
                         })
                         .ok();
@@ -154,14 +146,16 @@ impl Library {
             this.update(cx, |this, cx| {
                 this.skeleton = false;
                 match answer {
-                    Ok((types, entries)) => {
-                        if let Some((types, hidden)) = types {
-                            (this.types, this.hidden) = (types, hidden);
-                        }
+                    Ok((vocabulary, entries)) => {
                         if whole {
                             this.total = Some(entries.len());
                         }
-                        this.entries = Some(entries);
+                        this.shelf.update(cx, |shelf, _| {
+                            if let Some(vocabulary) = vocabulary {
+                                shelf.vocabulary = Arc::new(vocabulary);
+                            }
+                            shelf.entries = Some(entries);
+                        });
                         this.failed = false;
                         // Outra lista começa do topo.
                         this.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -198,127 +192,35 @@ impl Library {
         self.prefs.library_view = view;
         self.prefs.save(&self.client.data_dir);
         self.scroll = UniformListScrollHandle::new();
-        self.open = None;
-        cx.notify();
-    }
-
-    /// Grava uma obra e troca a linha dela no lugar: a ordem só se refaz quando
-    /// alguém pede outra lista.
-    fn save(
-        &mut self,
-        id: i64,
-        cx: &mut Context<Self>,
-        write: impl FnOnce(Client) -> Result<Entry> + Send + 'static,
-    ) {
-        if !self.saving.insert(id) {
-            return;
-        }
-        let client = self.client.clone();
-        let writing = cx.background_spawn(async move { write(client) });
-        cx.spawn(async move |this, cx| {
-            let saved = writing.await;
-            this.update(cx, |this, cx| {
-                this.saving.remove(&id);
-                match saved {
-                    Ok(saved) => this.replace(saved, cx),
-                    // O que está na tela não é o que o servidor tem.
-                    Err(_) => this.reload(Duration::ZERO, cx),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        self.shelf.update(cx, |shelf, cx| shelf.close_panel(cx));
         cx.notify();
     }
 
     pub fn replace(&mut self, saved: Entry, cx: &mut Context<Self>) {
-        let mut entries = self.entries.iter_mut().flatten();
-        if let Some(entry) = entries.find(|entry| entry.id == saved.id) {
-            *entry = saved;
-            cx.notify();
-        }
-    }
-
-    fn visit(&mut self, id: i64, cx: &mut Context<Self>) {
-        self.open = None;
-        if let Some(entry) = self.entry(id) {
-            let types = self.offered(Some(&entry.media_type)).cloned().collect();
-            cx.emit(Event::Open(Box::new(entry.clone()), types));
-        }
-        cx.notify();
+        self.shelf.update(cx, |shelf, cx| shelf.replace(saved, cx));
     }
 
     /// A capa mudou no servidor.
     pub fn forget_cover(&mut self, id: i64, cx: &mut Context<Self>) {
-        self.covers.update(cx, |covers, cx| covers.forget(id, cx));
-    }
-
-    /// Provedor fora do ar não muda a obra: ela fica como estava.
-    fn refresh(&mut self, id: i64, cx: &mut Context<Self>) {
-        if !self.refreshing.insert(id) {
-            return;
-        }
-        let client = self.client.clone();
-        let asking = cx.background_spawn(async move { client.refresh(id) });
-        cx.spawn(async move |this, cx| {
-            let fresh = asking.await;
-            this.update(cx, |this, cx| {
-                this.refreshing.remove(&id);
-                if let Ok(fresh) = fresh {
-                    this.replace(fresh, cx);
-                    this.forget_cover(id, cx);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Tira a obra da lista sem pedir a lista de novo: o resto não se mexe.
-    fn remove(&mut self, id: i64, cx: &mut Context<Self>) {
-        if !self.saving.insert(id) {
-            return;
-        }
-        let client = self.client.clone();
-        let removing = cx.background_spawn(async move { client.remove(id) });
-        cx.spawn(async move |this, cx| {
-            let removed = removing.await;
-            this.update(cx, |this, cx| {
-                this.saving.remove(&id);
-                if removed.is_err() {
-                    return this.reload(Duration::ZERO, cx);
-                }
-                this.forget(id, cx);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+        self.shelf
+            .update(cx, |shelf, cx| shelf.forget_cover(id, cx));
     }
 
     /// A obra deixou de existir.
     pub fn forget(&mut self, id: i64, cx: &mut Context<Self>) {
-        self.open = None;
+        self.shelf.update(cx, |shelf, cx| shelf.forget(id, cx));
+        self.count_one_less(cx);
+    }
+
+    fn count_one_less(&mut self, cx: &mut Context<Self>) {
         self.total = self.total.map(|total| total.saturating_sub(1));
-        if let Some(entries) = &mut self.entries {
-            entries.retain(|entry| entry.id != id);
-        }
         cx.notify();
     }
 
-    fn info(&self, slug: &str) -> Option<&MediaType> {
-        self.types.iter().find(|info| info.slug == slug)
-    }
-
-    /// Os tipos que esta pessoa vê. O que já está escolhido fica, mesmo escondido.
-    fn offered<'a>(&'a self, chosen: Option<&'a str>) -> impl Iterator<Item = &'a MediaType> {
-        let chosen = chosen.or(self.filters.media_type.as_deref());
-        self.types
-            .iter()
-            .filter(move |info| !self.hidden.contains(&info.slug) || chosen == Some(&info.slug))
+    /// Os tipos que se oferecem, com o do filtro entre eles.
+    fn offered(&self, cx: &App) -> Vec<MediaType> {
+        let chosen = self.filters.media_type.as_deref();
+        self.shelf.read(cx).vocabulary.offered(chosen)
     }
 
     fn width(window: &Window) -> f32 {
@@ -330,10 +232,9 @@ impl Library {
             .then(|| Grid::new(Self::width(window), self.view == ViewMode::CompactGrid))
     }
 
-    fn rows(&self, window: &Window) -> usize {
+    fn rows(&self, window: &Window, cx: &App) -> usize {
         let columns = self.grid(window).map_or(1, |grid| grid.columns);
-        let entries = self.entries.as_ref().map_or(0, Vec::len);
-        entries.div_ceil(columns)
+        self.shelf.read(cx).len().div_ceil(columns)
     }
 
     fn render_rows(
@@ -342,69 +243,22 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let grid = self.grid(window);
-        let columns = grid.map_or(1, |grid| grid.columns);
-        // A lista mede a primeira linha sozinha antes de pintar o que se vê, e só o
-        // segundo pedido diz o que está na tela.
-        let measuring = rows == (0..1) && self.rows(window) > 1;
-        let entries = self.entries.as_deref().unwrap_or_default();
-        let last = (rows.end * columns).min(entries.len());
-        let visible = &entries[(rows.start * columns).min(last)..last];
-        let cover = grid.map_or(size(px(36.), px(54.)), |grid| grid.card);
-        self.covers.update(cx, |covers, cx| {
-            if self.view == ViewMode::CompactList {
-                covers.hold([], cover, window, cx);
-            } else if !measuring {
-                let art = visible
-                    .iter()
-                    .filter_map(|entry| Some((entry.id, entry.art.as_deref()?)));
-                covers.hold(art, cover, window, cx);
-            }
-        });
-
-        let covers = self.covers.read(cx);
-        let visible: Vec<EntryView> = visible
-            .iter()
-            .map(|entry| EntryView {
-                entry,
-                image: covers.image(entry.id),
-                media_type: self.info(&entry.media_type),
-                saving: self.saving.contains(&entry.id),
-                open: self.opened(entry.id),
-            })
-            .collect();
-        let Some(grid) = grid else {
-            let width = window.viewport_size().width;
-            return visible
-                .iter()
-                .map(|entry| {
-                    div()
-                        .px(px(PADDING))
-                        .child(entry.row(self.view, width, cx))
-                        .into_any_element()
-                })
-                .collect();
-        };
-        let small = self.view == ViewMode::CompactGrid;
-        visible
-            .chunks(columns)
-            .map(|row| {
-                div()
-                    .flex()
-                    .px(px(PADDING))
-                    .pb(px(grid.gap))
-                    .gap(px(grid.gap))
-                    .children(row.iter().map(|entry| {
-                        div()
-                            .w(px(grid.slot))
-                            .flex()
-                            .flex_none()
-                            .justify_center()
-                            .child(entry.card(grid.card, small, cx))
-                    }))
-                    .into_any_element()
-            })
-            .collect()
+        let (grid, view) = (self.grid(window), self.view);
+        let width = window.viewport_size().width;
+        self.shelf.update(cx, |shelf, cx| {
+            let rows = match grid {
+                Some(grid) => shelf.cards(rows, grid, view == ViewMode::CompactGrid, window, cx),
+                None => {
+                    let cover = (view == ViewMode::List).then_some(ROW_COVER);
+                    shelf.lines(rows, cover, window, cx, |entry, cx| {
+                        div().child(entry.row(view, width, cx))
+                    })
+                }
+            };
+            rows.into_iter()
+                .map(|row| row.px(px(PADDING)).into_any_element())
+                .collect()
+        })
     }
 
     fn skeleton(window: &Window) -> impl IntoElement {
@@ -458,12 +312,10 @@ impl Library {
 
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.rows(window);
+        let rows = self.rows(window, cx);
         let listing = rows > 0 && !self.failed;
         if !listing {
-            self.covers.update(cx, |covers, cx| {
-                covers.hold([], Size::default(), window, cx);
-            });
+            self.shelf.update(cx, |shelf, cx| shelf.rest(window, cx));
         }
         let width = window.viewport_size().width;
         div()
@@ -479,9 +331,10 @@ impl Render for Library {
                     .flex_col()
                     .pt_4()
                     .when(self.skeleton, |this| this.child(Self::skeleton(window)))
-                    .when(self.failed || self.entries.is_some() && !listing, |this| {
-                        this.child(self.nothing(cx))
-                    })
+                    .when(
+                        self.failed || self.shelf.read(cx).entries.is_some() && !listing,
+                        |this| this.child(self.nothing(cx)),
+                    )
                     .when(listing && self.view.is_list(), |this| {
                         this.child(
                             div()

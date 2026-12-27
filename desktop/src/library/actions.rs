@@ -1,8 +1,8 @@
 //! O que se faz com uma obra sem abrir a tela dela: o progresso exato, num
 //! painel, e o menu `⋯`.
-use super::Library;
 use super::entry::{EntryView, STATUSES};
 use super::piles::PilePicker;
+use super::shelf::Shelf;
 use crate::assets::icon;
 use crate::copy::{entry as copy, library};
 use crate::theme::ActivePalette as _;
@@ -44,7 +44,7 @@ pub fn progress_delta(typed: &str, progress: i64, total: Option<i64>) -> Option<
     (fits && target != progress).then(|| target - progress)
 }
 
-impl Library {
+impl Shelf {
     pub fn opened(&self, id: i64) -> Option<Panel> {
         self.open
             .as_ref()
@@ -92,13 +92,13 @@ impl Library {
         }
     }
 
-    fn panel(library: &Entity<Self>, id: i64, panel: Option<Panel>, cx: &App) -> Div {
-        let this = library.read(cx);
-        let owner = library.clone();
+    fn panel(shelf: &Entity<Self>, id: i64, panel: Option<Panel>, cx: &App) -> Div {
+        let this = shelf.read(cx);
+        let owner = shelf.clone();
         let back = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             owner.update(cx, |this, cx| this.show(id, Panel::Menu, window, cx));
         };
-        let owner = library.clone();
+        let owner = shelf.clone();
         match panel {
             Some(Panel::Confirm) => confirm(
                 this.saving.contains(&id),
@@ -134,12 +134,12 @@ impl Library {
 
 /// Abre e fecha um painel de uma obra.
 fn toggle(
-    library: Entity<Library>,
+    shelf: Entity<Shelf>,
     id: i64,
     panel: Panel,
 ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
     move |open, window, cx| {
-        library.update(cx, |this, cx| {
+        shelf.update(cx, |this, cx| {
             if *open {
                 this.show(id, panel, window, cx);
             } else if this.opened(id).is_some() {
@@ -152,15 +152,15 @@ fn toggle(
 
 impl EntryView<'_> {
     /// O progresso exato e o status, no mesmo painel.
-    pub fn tracking(&self, trigger: Button, cx: &mut Context<Library>) -> impl IntoElement {
+    pub fn tracking(&self, trigger: Button, cx: &mut Context<Shelf>) -> impl IntoElement {
         let id = self.entry.id;
-        let library = cx.entity();
-        let content = library.clone();
+        let shelf = cx.entity();
+        let content = shelf.clone();
         Popover::new(self.key("tracking-panel"))
             .anchor(Anchor::TopCenter)
             .trigger(trigger.accessibility_label(copy::EDIT_TRACKING))
             .open(self.open == Some(Panel::Tracking))
-            .on_open_change(toggle(library, id, Panel::Tracking))
+            .on_open_change(toggle(shelf, id, Panel::Tracking))
             .w(WIDTH)
             .p_3()
             .content(move |_, _, cx| div().children(tracking(&content, id, cx)))
@@ -170,33 +170,33 @@ impl EntryView<'_> {
         &self,
         trigger: Button,
         anchor: Anchor,
-        cx: &mut Context<Library>,
+        cx: &mut Context<Shelf>,
     ) -> impl IntoElement {
         let id = self.entry.id;
-        let library = cx.entity();
-        let content = library.clone();
+        let shelf = cx.entity();
+        let content = shelf.clone();
         let panel = self.open.filter(|panel| *panel != Panel::Tracking);
         Popover::new(self.key("actions-panel"))
             .anchor(anchor)
             .trigger(trigger.accessibility_label(copy::MORE_ACTIONS))
             .open(panel.is_some())
-            .on_open_change(toggle(library, id, Panel::Menu))
+            .on_open_change(toggle(shelf, id, Panel::Menu))
             .w(WIDTH)
             .p_1()
-            .content(move |_, _, cx| Library::panel(&content, id, panel, cx))
+            .content(move |_, _, cx| Shelf::panel(&content, id, panel, cx))
     }
 }
 
-fn tracking(library: &Entity<Library>, id: i64, cx: &App) -> Option<impl IntoElement + use<>> {
+fn tracking(shelf: &Entity<Shelf>, id: i64, cx: &App) -> Option<impl IntoElement + use<>> {
     let palette = cx.palette();
-    let this = library.read(cx);
+    let this = shelf.read(cx);
     let entry = this.entry(id)?;
     let (input, _) = this.open.as_ref()?.target.as_ref()?;
     let busy = this.saving.contains(&id);
     let ready = !busy && this.target_delta(id, cx).is_some();
     let total = entry.total.map_or("?".into(), |total| total.to_string());
     let label = |text| div().text_color(palette.muted).child(text);
-    let save = library.clone();
+    let save = shelf.clone();
     Some(
         div()
             .flex()
@@ -261,14 +261,14 @@ fn tracking(library: &Entity<Library>, id: i64, cx: &App) -> Option<impl IntoEle
                             .flex_wrap()
                             .gap_1()
                             .children(STATUSES.map(|status| {
-                                let (on, library) = (entry.status == status, library.clone());
+                                let (on, shelf) = (entry.status == status, shelf.clone());
                                 let label = copy::status(status);
                                 chip(("set-status", status as usize), label, on, !busy, cx)
                                     .px_2()
                                     .py_1()
                                     .when(!on && !busy, |this| {
                                         this.on_click(move |_, _, cx| {
-                                            library.update(cx, |this, cx| {
+                                            shelf.update(cx, |this, cx| {
                                                 this.save(id, cx, move |client| {
                                                     client.set_status(id, status)
                                                 });

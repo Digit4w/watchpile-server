@@ -1,6 +1,6 @@
 //! A carta e a linha de uma obra.
-use super::Library;
 use super::actions::Panel;
+use super::shelf::Shelf;
 use crate::assets::icon;
 use crate::copy::{entry as copy, library as columns};
 use crate::prefs::ViewMode;
@@ -73,7 +73,7 @@ impl EntryView<'_> {
         self.media_type.is_some_and(|info| info.counts_progress) && self.entry.total != Some(1)
     }
 
-    fn step(&self, delta: i64, cx: &mut Context<Library>) -> impl IntoElement {
+    fn step(&self, delta: i64, cx: &mut Context<Shelf>) -> impl IntoElement {
         let palette = cx.palette();
         let (id, progress) = (self.entry.id, self.entry.progress);
         let (name, glyph, label, at_limit) = if delta < 0 {
@@ -98,7 +98,7 @@ impl EntryView<'_> {
             })
     }
 
-    fn counter(&self, size: f32, color: Hsla, cx: &mut Context<Library>) -> impl IntoElement {
+    fn counter(&self, size: f32, color: Hsla, cx: &mut Context<Shelf>) -> impl IntoElement {
         let entry = self.entry;
         let total = entry
             .total
@@ -123,9 +123,9 @@ impl EntryView<'_> {
             .on_mouse_up(MouseButton::Left, stop)
     }
 
-    fn status(&self, size: f32, color: Hsla, cx: &mut Context<Library>) -> Popover {
+    fn status(&self, size: f32, color: Hsla, cx: &mut Context<Shelf>) -> Popover {
         let (id, current) = (self.entry.id, self.entry.status);
-        let library = cx.entity();
+        let shelf = cx.entity();
         let trigger = Button::new(self.key("status"))
             .ghost()
             .xsmall()
@@ -146,7 +146,7 @@ impl EntryView<'_> {
             Popover::new(self.key("status-menu")).trigger(trigger),
             current,
             move |status, _, cx| {
-                library.update(cx, |this, cx| {
+                shelf.update(cx, |this, cx| {
                     this.save(id, cx, move |client| client.set_status(id, status));
                 });
             },
@@ -155,7 +155,7 @@ impl EntryView<'_> {
 
     /// Abre a obra. Fica embaixo dos controles: o clique que um deles recebe para
     /// nele.
-    fn link(&self, cx: &mut Context<Library>) -> impl IntoElement + use<> {
+    fn link(&self, cx: &mut Context<Shelf>) -> impl IntoElement + use<> {
         let id = self.entry.id;
         pressable(self.key("open"), self.entry.title.clone(), true, cx)
             .role(Role::Link)
@@ -189,7 +189,7 @@ impl EntryView<'_> {
     }
 
     /// Os atalhos por cima da capa. A compacta só tem lugar para o menu.
-    fn shortcuts(&self, small: bool, cx: &mut Context<Library>) -> AnyElement {
+    fn shortcuts(&self, small: bool, cx: &mut Context<Shelf>) -> AnyElement {
         let palette = cx.palette();
         if small {
             let trigger = self.shortcut("actions", "icons/ellipsis.svg", 28., cx);
@@ -222,7 +222,7 @@ impl EntryView<'_> {
             .into_any_element()
     }
 
-    pub fn card(&self, at: Size<Pixels>, small: bool, cx: &mut Context<Library>) -> AnyElement {
+    pub fn card(&self, at: Size<Pixels>, small: bool, cx: &mut Context<Shelf>) -> AnyElement {
         let palette = cx.palette();
         let entry = self.entry;
         let seal = || {
@@ -325,7 +325,7 @@ impl EntryView<'_> {
             .into_any_element()
     }
 
-    pub fn row(&self, view: ViewMode, width: Pixels, cx: &mut Context<Library>) -> AnyElement {
+    pub fn row(&self, view: ViewMode, width: Pixels, cx: &mut Context<Shelf>) -> AnyElement {
         let palette = cx.palette();
         let entry = self.entry;
         let compact = view == ViewMode::CompactList;
