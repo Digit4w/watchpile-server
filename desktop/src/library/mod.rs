@@ -57,6 +57,8 @@ pub struct Library {
     skeleton: bool,
     scroll: UniformListScrollHandle,
     loading: Task<()>,
+    /// Os tipos mudaram desde que se leram.
+    stale: bool,
     _subscriptions: [Subscription; 3],
 }
 
@@ -120,6 +122,7 @@ impl Library {
             skeleton: false,
             scroll: UniformListScrollHandle::new(),
             loading: Task::ready(()),
+            stale: true,
             _subscriptions: subscriptions,
         };
         this.reload(Duration::ZERO, cx);
@@ -130,14 +133,14 @@ impl Library {
     /// resposta velha não disputa a tela com a nova.
     fn reload(&mut self, wait: Duration, cx: &mut Context<Self>) {
         let (client, filters, sort) = (self.client.clone(), self.filters.clone(), self.sort);
-        let unknown = self.shelf.read(cx).vocabulary.is_empty();
+        let stale = self.stale;
         self.failed = false;
         self.shelf.update(cx, |shelf, cx| shelf.close_panel(cx));
         self.loading = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let whole = !filters.any();
             let asking = cx.background_spawn(async move {
-                let vocabulary = unknown.then(|| Vocabulary::load(&client)).transpose()?;
+                let vocabulary = stale.then(|| Vocabulary::load(&client)).transpose()?;
                 Ok((vocabulary, client.entries(&filters, sort)?))
             });
             let first = |this: &Self, cx: &App| this.shelf.read(cx).entries.is_none();
@@ -156,6 +159,7 @@ impl Library {
                             shelf.show_all(entries, cx);
                         });
                         this.failed = false;
+                        this.stale &= !stale;
                         // Outra lista começa do topo.
                         this.scroll.scroll_to_item(0, ScrollStrategy::Top);
                     }
@@ -167,6 +171,12 @@ impl Library {
             .ok();
         });
         cx.notify();
+    }
+
+    /// Os tipos que se oferecem mudaram.
+    pub fn renew(&mut self, cx: &mut Context<Self>) {
+        self.stale = true;
+        self.reload(Duration::ZERO, cx);
     }
 
     fn filter(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Filters)) {

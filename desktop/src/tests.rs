@@ -2357,3 +2357,243 @@ fn keeps_what_happened_in_the_bell(cx: &mut TestAppContext) {
     assert_eq!(client.unread().unwrap().count, 1);
     backend.close().unwrap();
 }
+
+fn told(window: &Window, id: &'static str) -> String {
+    window.find(id).label().unwrap_or_default().to_owned()
+}
+
+#[gpui_kit::test]
+fn settings_take_over_the_window_and_give_it_back(cx: &mut TestAppContext) {
+    let dir = TempDir::new("settings");
+    let (backend, client) = signed_in(&dir, cx);
+    let window = open_app(size(px(800.), px(560.)), &backend, cx);
+
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("nav-library").is_none());
+        assert_eq!(window.find("Account").selected(), Some(true));
+        assert_eq!(told(window, "USERNAME"), "ana");
+        assert_eq!(told(window, "ROLE"), "Admin");
+        window.click("About", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "VERSION"), client.version().unwrap());
+        window.click("leave-settings", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("nav-home").selected(), Some(true));
+        window.click("nav-settings", cx);
+    });
+    // Reabre na primeira seção, e de lá se sai da conta.
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("Account").selected(), Some(true));
+        window.click("log-out", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("leave-settings").is_none());
+        assert!(window.find("password").visible());
+    });
+
+    // O que é do servidor só aparece para o admin.
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute("UPDATE users SET is_admin = 0", [])
+        .unwrap();
+    update(window, cx, |window, cx| {
+        fill("ana", "senha-inventada", window, cx);
+        window.press("enter", cx);
+    });
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "ROLE"), "Member");
+        assert!(window.try_find("Export").is_some());
+        assert!(window.try_find("Storage").is_none());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn hides_types_without_touching_the_titles(cx: &mut TestAppContext) {
+    let dir = TempDir::new("preferences");
+    let (backend, client) = signed_in(&dir, cx);
+    add(&client, "manga", "Berserk", None);
+    let types: Vec<_> = client.media_types().unwrap();
+    let slugs: Vec<_> = types.iter().map(|info| info.slug.clone()).collect();
+    let manga = slugs.iter().position(|slug| slug == "manga").unwrap();
+    let hidden = || client.visibility().unwrap().hidden;
+    let window = open(&backend, cx);
+
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("chip-manga").is_some());
+        window.click("nav-settings", cx);
+    });
+    update(window, cx, |window, cx| window.click("Preferences", cx));
+    update(window, cx, |window, cx| {
+        let switch = window.find(("show", manga));
+        assert_eq!(switch.label(), Some("Show Manga"));
+        window.click(("show", manga), cx);
+    });
+    assert_eq!(hidden(), ["manga"]);
+    update(window, cx, |window, cx| window.click("leave-settings", cx));
+    update(window, cx, |window, cx| window.click("nav-library", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("chip-manga").is_none());
+        assert!(window.try_find("chip-anime").is_some());
+        assert_eq!(count(window), "1 title");
+        window.click("nav-settings", cx);
+    });
+
+    // Sem esperar uma pela outra, e a última que sobra não se esconde.
+    update(window, cx, |window, cx| window.click("Preferences", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("last-type").is_none());
+        for index in (1..slugs.len()).filter(|index| *index != manga) {
+            window.click(("show", index), cx);
+        }
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(
+            told(window, "last-type"),
+            crate::copy::settings::preferences::LAST
+        );
+        assert_eq!(window.find(("show", 0usize)).disabled(), Some(true));
+        window.click(("show", 0usize), cx);
+    });
+    assert_eq!(hidden().len(), slugs.len() - 1);
+    assert!(!hidden().contains(&slugs[0]));
+
+    // O que não se gravou volta ao que era.
+    let database = rusqlite::Connection::open(dir.0.join("watchpile.db")).unwrap();
+    database
+        .execute_batch(
+            "CREATE TRIGGER stuck BEFORE INSERT ON hidden_media_types
+             BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+    update(window, cx, |window, cx| window.click(("show", 1usize), cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find("not-saved").is_some());
+        assert_eq!(window.find(("show", 1usize)).checked(), Some(false));
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn takes_the_library_away_in_a_file(cx: &mut TestAppContext) {
+    let dir = TempDir::new("export");
+    let (backend, client) = signed_in(&dir, cx);
+    add(&client, "anime", "Frieren", Some(28));
+    let window = open_app(size(px(1280.), px(800.)), &backend, cx);
+    let target = dir.0.join("biblioteca.csv");
+
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Export", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "in-library"), "1 title in your library");
+        window.click("export", cx);
+    });
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| Some(target.clone()));
+    cx.run_until_parked();
+    update(window, cx, |window, cx| {
+        assert!(told(window, "exported").ends_with("biblioteca.csv"));
+        window.click("export", cx);
+    });
+    assert_eq!(std::fs::read(&target).unwrap(), client.export().unwrap().1);
+    assert!(
+        std::fs::read_to_string(&target)
+            .unwrap()
+            .contains("Frieren")
+    );
+
+    // Desistir não diz nada, e pasta que não existe diz.
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("exported").is_none());
+        assert!(window.try_find("not-exported").is_none());
+        window.click("export", cx);
+    });
+    cx.simulate_new_path_selection(|_| Some(dir.0.join("nada/biblioteca.csv")));
+    cx.run_until_parked();
+    update(window, cx, |window, _| {
+        assert!(window.try_find("not-exported").is_some());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn deletes_every_title_only_after_asking(cx: &mut TestAppContext) {
+    let dir = TempDir::new("danger");
+    let (backend, client) = signed_in(&dir, cx);
+    add(&client, "anime", "Frieren", Some(28));
+    add(&client, "manga", "Berserk", None);
+    let left = || {
+        client
+            .entries(&Filters::default(), Sort::default())
+            .unwrap()
+            .len()
+    };
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| {
+        assert!(told(window, "at-stake").starts_with("Deletes 2 titles."));
+        window.click("delete-library", cx);
+    });
+    update(window, cx, |window, cx| window.click("cancel", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("confirm-remove").is_none());
+        window.click("delete-library", cx);
+    });
+    assert_eq!(left(), 2);
+    update(window, cx, |window, cx| window.click("confirm-remove", cx));
+    assert_eq!(left(), 0);
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "deleted"), "2 titles deleted.");
+        assert_eq!(told(window, "at-stake"), "Your library is already empty.");
+        window.click("delete-library", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("confirm-remove").is_none());
+        window.click("leave-settings", cx);
+    });
+    update(window, cx, |window, cx| window.click("nav-library", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(count(window), "0 titles")
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn empties_one_cache_at_a_time(cx: &mut TestAppContext) {
+    let dir = TempDir::new("storage");
+    let (backend, _client) = signed_in(&dir, cx);
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO provider_cache (provider_slug, request_key, body, expires_at, fetched_at)
+             VALUES ('tmdb', 'a', printf('%.*c', 1536, 'x'), 0, 0)",
+        )
+        .unwrap();
+    let window = open_app(size(px(1280.), px(800.)), &backend, cx);
+
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Storage", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "answers"), "1 response · 1.5 kB");
+        assert_eq!(told(window, "art"), "Nothing cached right now.");
+        // Vazio não se esvazia.
+        window.click("clear-art", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("art-freed").is_none());
+        window.click("clear-answers", cx);
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "answers-freed"), "1.5 kB freed.");
+        assert_eq!(told(window, "answers"), "Nothing cached right now.");
+    });
+    backend.close().unwrap();
+}

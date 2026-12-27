@@ -9,8 +9,9 @@ use crate::notifications::{self, Bell, Notices};
 use crate::piles::page::{self, PilePage};
 use crate::piles::{self, Piles, Pins};
 use crate::search::{self, Search};
-use crate::theme::{ActivePalette as _, RADIUS_MD};
-use crate::widgets::pressable;
+use crate::settings::{self, Settings};
+use crate::theme::ActivePalette as _;
+use crate::widgets::destination;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -33,11 +34,12 @@ pub struct Shell {
     pins: Entity<Pins>,
     bell: Entity<Bell>,
     notices: Entity<Notices>,
+    settings: Entity<Settings>,
     /// As telas abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
-    _places: [Subscription; 7],
+    _places: [Subscription; 8],
 }
 
 /// Aonde a navegação leva.
@@ -48,6 +50,8 @@ enum Place {
     Piles,
     Search,
     Notifications,
+    /// Troca a coluna da esquerda pela das seções.
+    Settings,
 }
 
 enum Page {
@@ -146,6 +150,25 @@ impl Shell {
                 cx.emit(LoggedOut);
             }
         });
+        let settings = cx.new(|_| Settings::new(client.clone(), user.clone()));
+        let from_settings =
+            cx.subscribe_in(
+                &settings,
+                window,
+                |this, _, event, window, cx| match event {
+                    settings::Event::Closed => this.go(Place::Home, window, cx),
+                    settings::Event::Retyped => {
+                        this.library.update(cx, |library, cx| library.renew(cx))
+                    }
+                    settings::Event::Emptied => {
+                        this.library
+                            .update(cx, |library, cx| library.look_for("", window, cx));
+                        this.repin(cx);
+                    }
+                    settings::Event::LogOut => this.log_out(cx),
+                    settings::Event::SignedOut => cx.emit(LoggedOut),
+                },
+            );
         home.update(cx, |home, cx| home.load(cx));
         Self {
             client,
@@ -158,6 +181,7 @@ impl Shell {
             pins,
             bell,
             notices,
+            settings,
             pages: Vec::new(),
             types: Vec::new(),
             _places: [
@@ -168,6 +192,7 @@ impl Shell {
                 from_search,
                 from_bell,
                 from_notices,
+                from_settings,
             ],
         }
     }
@@ -297,6 +322,7 @@ impl Shell {
             Place::Piles => self.piles.update(cx, |piles, cx| piles.load(cx)),
             Place::Search => self.search.update(cx, |search, cx| search.load(cx)),
             Place::Notifications => self.notices.update(cx, |notices, cx| notices.load(cx)),
+            Place::Settings => self.settings.update(cx, |settings, cx| settings.open(cx)),
             Place::Library => {}
         }
     }
@@ -310,7 +336,7 @@ impl Shell {
                     .update(cx, |library, cx| library.rest(window, cx)),
                 Place::Piles => self.piles.update(cx, |piles, cx| piles.rest(window, cx)),
                 Place::Search => self.search.update(cx, |search, cx| search.rest(cx)),
-                Place::Notifications => {}
+                Place::Notifications | Place::Settings => {}
             }
             self.place = to;
         }
@@ -403,28 +429,7 @@ impl Shell {
         (to, id, label, glyph): (Place, &'static str, &'static str, &'static str),
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let palette = cx.palette();
-        let on = self.place == to;
-        let color = if on { palette.surface } else { palette.muted };
-        pressable(id, label, true, cx)
-            .role(Role::Link)
-            .aria_selected(on)
-            .px_3()
-            .py_2()
-            .flex()
-            .items_center()
-            .gap_3()
-            .rounded(RADIUS_MD)
-            .text_size(px(14.))
-            .text_color(color)
-            .when(on, |this| {
-                this.bg(palette.ink).font_weight(FontWeight::MEDIUM)
-            })
-            .when(!on, |this| {
-                this.hover(|style| style.bg(palette.raised).text_color(palette.ink))
-            })
-            .child(icon(glyph, 18., color))
-            .child(label)
+        destination(id, label, glyph, self.place == to, cx)
             .on_click(cx.listener(move |this, _, window, cx| this.go(to, window, cx)))
     }
 
@@ -436,6 +441,12 @@ impl Shell {
             (Place::Library, "nav-library", nav::LIBRARY, "library.svg"),
             (Place::Piles, "nav-piles", nav::PILES, "pile.svg"),
             (Place::Search, "nav-search", nav::SEARCH, "icons/search.svg"),
+            (
+                Place::Settings,
+                "nav-settings",
+                nav::SETTINGS,
+                "settings.svg",
+            ),
         ]
         .map(|destination| self.destination(destination, cx));
         div()
@@ -481,6 +492,9 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.place == Place::Settings && self.pages.is_empty() {
+            return self.settings.clone().into_any_element();
+        }
         div()
             .size_full()
             .flex()
@@ -499,8 +513,11 @@ impl Render for Shell {
                             Place::Piles => this.child(self.piles.clone()),
                             Place::Search => this.child(self.search.clone()),
                             Place::Notifications => this.child(self.notices.clone()),
+                            // Só enquanto a obra que estava aberta não se fecha.
+                            Place::Settings => this,
                         },
                     }),
             )
+            .into_any_element()
     }
 }

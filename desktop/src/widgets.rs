@@ -464,6 +464,37 @@ pub fn panel(width: Pixels, title: &'static str, subtitle: &'static str, cx: &Ap
         )
 }
 
+/// Um destino da navegação, na coluna da esquerda.
+pub fn destination(
+    id: &'static str,
+    label: &'static str,
+    glyph: &'static str,
+    on: bool,
+    cx: &App,
+) -> Pressable {
+    let palette = cx.palette();
+    let color = if on { palette.surface } else { palette.muted };
+    pressable(id, label, true, cx)
+        .role(Role::Link)
+        .aria_selected(on)
+        .px_3()
+        .py_2()
+        .flex()
+        .items_center()
+        .gap_3()
+        .rounded(RADIUS_MD)
+        .text_size(px(14.))
+        .text_color(color)
+        .when(on, |this| {
+            this.bg(palette.ink).font_weight(FontWeight::MEDIUM)
+        })
+        .when(!on, |this| {
+            this.hover(|style| style.bg(palette.raised).text_color(palette.ink))
+        })
+        .child(icon(glyph, 18., color))
+        .child(label)
+}
+
 /// O que explica um campo, embaixo dele.
 pub fn fine_print(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
@@ -553,14 +584,14 @@ pub fn notice(
 }
 
 /// A pergunta antes do que não tem volta.
-pub struct Question {
+pub struct Question<B = &'static str> {
     pub title: &'static str,
-    pub body: &'static str,
+    pub body: B,
     pub confirm: &'static str,
 }
 
-pub fn confirm(
-    question: &Question,
+pub fn confirm<B: Clone + Into<SharedString>>(
+    question: &Question<B>,
     busy: bool,
     cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -582,7 +613,7 @@ pub fn confirm(
             div()
                 .text_size(px(12.))
                 .text_color(palette.muted)
-                .child(question.body),
+                .child(question.body.clone().into()),
         )
         .child(
             div()

@@ -10,9 +10,10 @@ use std::time::Duration;
 use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Audience, Credentials, Details, Entry, History, Link, MediaType, Notifications, Pile, PileSort,
-    PileWithDetails, ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status,
-    Unit, Units, Unread, User, Visibility, Widget, encode, setup,
+    Audience, Cleared, Credentials, Details, Entry, History, Link, MediaType, Meta, Notifications,
+    Pile, PileSort, PileWithDetails, ProviderName, Reason, Refusal, Relation, Results,
+    SearchSources, Sort, Status, Storage, Unit, Units, Unread, User, Visibility, Widget, encode,
+    setup,
 };
 
 #[derive(Debug)]
@@ -66,6 +67,14 @@ impl Source {
             Self::Provider(_) => self.path(),
         }
     }
+}
+
+/// O que o servidor guarda porque pode buscar de novo.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Cache {
+    /// O que os provedores responderam.
+    Answers,
+    Art,
 }
 
 pub type Result<T> = std::result::Result<T, Failure>;
@@ -234,6 +243,50 @@ impl Client {
         let request = self.agent.put(format!("{}{path}", self.origin));
         self.send(request, json!({ "provider": provider }))?;
         Ok(())
+    }
+
+    /// Guarda quais tipos esta pessoa não quer ver.
+    pub fn hide_types(&self, hidden: Vec<String>) -> Result<Visibility> {
+        let request = self
+            .agent
+            .put(format!("{}/api/preferences/media-types", self.origin));
+        read(self.send(request, Visibility { hidden })?)
+    }
+
+    /// A versão do servidor.
+    pub fn version(&self) -> Result<String> {
+        let Meta { version } = self.get("/api/meta")?;
+        Ok(version)
+    }
+
+    pub fn storage(&self) -> Result<Storage> {
+        self.get("/api/storage")
+    }
+
+    /// Esvazia um dos caches, e diz quantos bytes saíram.
+    pub fn clear_cache(&self, cache: Cache) -> Result<i64> {
+        #[derive(serde::Deserialize)]
+        struct Freed {
+            bytes: i64,
+        }
+        let path = match cache {
+            Cache::Answers => "/api/storage/provider-cache",
+            Cache::Art => "/api/storage/art-cache",
+        };
+        let Cleared::<Freed> { cleared } = read(self.delete(path)?)?;
+        Ok(cleared.bytes)
+    }
+
+    /// A biblioteca num arquivo: o nome que o servidor deu, e o conteúdo.
+    pub fn export(&self) -> Result<(String, Vec<u8>)> {
+        let mut response = self.fetch("/api/export/entries.csv", [])?;
+        let name = response
+            .headers()
+            .get(header::CONTENT_DISPOSITION)
+            .and_then(|value| value.to_str().ok()?.split('"').nth(1))
+            .ok_or_else(|| anyhow!("the server did not name the file"))?
+            .to_owned();
+        Ok((name, response.body_mut().read_to_vec()?))
     }
 
     pub fn unread(&self) -> Result<Unread> {
@@ -452,6 +505,16 @@ impl Client {
     pub fn refresh(&self, id: i64) -> Result<Entry> {
         self.post(&format!("/api/entries/{id}/refresh"), ())?;
         self.entry(id)
+    }
+
+    /// Apaga a biblioteca inteira, e diz quantas obras saíram.
+    pub fn remove_all(&self) -> Result<i64> {
+        #[derive(serde::Deserialize)]
+        struct Removed {
+            deleted: i64,
+        }
+        let Removed { deleted } = read(self.delete("/api/entries")?)?;
+        Ok(deleted)
     }
 
     pub fn remove(&self, id: i64) -> Result<()> {
