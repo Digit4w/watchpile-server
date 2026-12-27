@@ -61,6 +61,22 @@ pub mod entry {
     pub const DECREASE: &str = "Decrease progress";
     pub const INCREASE: &str = "Increase progress";
 
+    pub const EDIT_TRACKING: &str = "Edit tracking";
+    pub const PROGRESS: &str = "Progress";
+    pub const OF: &str = "of";
+    pub const SAVE: &str = "Save";
+
+    pub const MORE_ACTIONS: &str = "More actions";
+    pub const REFRESH: &str = "Refresh data";
+    pub const REFRESHING: &str = "Refreshing…";
+    pub const REFRESH_UNAVAILABLE: &str = "No provider linked to refresh from";
+    pub const REMOVE: &str = "Remove from library";
+    pub const REMOVE_TITLE: &str = "Remove this work?";
+    pub const REMOVE_BODY: &str =
+        "It leaves every pile, and its progress history goes with it. This one cannot be undone.";
+    pub const REMOVE_CONFIRM: &str = "Remove";
+    pub const CANCEL: &str = "Cancel";
+
     pub fn rating(value: f64) -> String {
         format!("Rating {value:.1}")
     }

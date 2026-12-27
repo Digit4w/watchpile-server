@@ -89,6 +89,16 @@ impl Client {
         self.send(self.agent.patch(format!("{}{path}", self.origin)), body)
     }
 
+    fn delete(&self, path: &str) -> Result<()> {
+        let request = self.agent.delete(format!("{}{path}", self.origin));
+        accepted(
+            request
+                .header(header::COOKIE, self.session.cookie())
+                .call()?,
+        )?;
+        Ok(())
+    }
+
     fn send(
         &self,
         request: RequestBuilder<WithBody>,
@@ -174,6 +184,16 @@ impl Client {
     pub fn set_status(&self, id: i64, status: Status) -> Result<Entry> {
         let path = format!("/api/entries/{id}");
         read(self.patch(&path, json!({ "status": status }))?)
+    }
+
+    /// Relê a obra no provedor: o total, a capa e o que a tela dela mostra.
+    pub fn refresh(&self, id: i64) -> Result<Entry> {
+        self.post(&format!("/api/entries/{id}/refresh"), ())?;
+        self.get(&format!("/api/entries/{id}"))
+    }
+
+    pub fn remove(&self, id: i64) -> Result<()> {
+        self.delete(&format!("/api/entries/{id}"))
     }
 
     pub fn art(&self, path: &str) -> Result<Vec<u8>> {

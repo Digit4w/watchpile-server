@@ -75,6 +75,46 @@ pub fn menu_row(
         })
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Action {
+    Ready,
+    Unavailable,
+    /// Não tem volta.
+    Destructive,
+}
+
+/// A linha de um menu que faz alguma coisa.
+pub fn menu_item(
+    id: impl Into<ElementId>,
+    glyph: &'static str,
+    label: &'static str,
+    action: Action,
+    cx: &App,
+) -> Pressable {
+    let palette = cx.palette();
+    let (color, over, wash) = if action == Action::Destructive {
+        (palette.danger, palette.danger, palette.danger.opacity(0.1))
+    } else {
+        (palette.muted, palette.ink, palette.raised)
+    };
+    let enabled = action != Action::Unavailable;
+    pressable(id, label, enabled, cx)
+        .role(Role::MenuItem)
+        .w_full()
+        .h_9()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .text_size(px(14.))
+        .text_color(color)
+        .when(enabled, |this| {
+            this.hover(|style| style.bg(wash).text_color(over))
+        })
+        .child(icon(glyph, 15., color))
+        .child(label)
+}
+
 pub fn menu_section(label: &'static str, cx: &App) -> Div {
     div()
         .px_2()
