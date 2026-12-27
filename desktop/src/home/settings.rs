@@ -41,7 +41,9 @@ impl Tile {
 
     pub fn edit(&mut self, on: bool, cx: &mut Context<Self>) {
         self.editing = on;
-        if !on {
+        if on {
+            self.stop_reordering(cx);
+        } else {
             self.close(cx);
         }
         cx.notify();

@@ -72,6 +72,7 @@ pub mod home {
     pub const CLOSE: &str = "Close";
 
     pub const DRAG: &str = "Drag to reorder";
+    pub const REORDERED: &str = "Done reordering";
     pub const RESIZE: &str = "Drag to resize";
     pub const UNARRANGED: &str = "Couldn't save the layout. Your widgets are back where they were.";
     pub const CONFIGURE: &str = "Widget settings";
@@ -155,6 +156,7 @@ pub mod entry {
     pub const OF: &str = "of";
     pub const SAVE: &str = "Save";
 
+    pub const DRAG: &str = "Drag to reorder";
     pub const MORE_ACTIONS: &str = "More actions";
     pub const OPEN: &str = "View details";
     pub const EDIT: &str = "Edit title";
@@ -162,6 +164,7 @@ pub mod entry {
     pub const REFRESH: &str = "Refresh data";
     pub const REFRESHING: &str = "Refreshing…";
     pub const REFRESH_UNAVAILABLE: &str = "No provider linked to refresh from";
+    pub const REORDER: &str = "Reorder in this widget";
     pub const REMOVE: &str = "Remove from library";
     pub const REMOVING: Question = Question {
         title: "Remove this work?",

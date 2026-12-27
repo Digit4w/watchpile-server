@@ -7,10 +7,13 @@ use super::settings::Panel;
 use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{error, home as copy};
+use crate::library::carry::{Carried, Grab, Slots};
 use crate::library::fit::Grid;
-use crate::library::shelf::{Shelf, Vocabulary};
+use crate::library::shelf::{self, Shelf, Vocabulary};
 use crate::theme::{ActivePalette as _, RADIUS_LG, chrome_motion};
 use crate::widgets::hint;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -20,6 +23,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use watchpile_server::api::{Entry, Kind, Pile, Widget};
 
+const LINE: Pixels = px(56.);
 const LINE_COVER: Size<Pixels> = size(px(36.), px(54.));
 /// A carta da fita tem a menor largura: aqui não há fileira a preencher.
 const CARD: Size<Pixels> = size(px(133.33), px(200.));
@@ -50,7 +54,10 @@ pub struct Tile {
     pub leaving: bool,
     /// Onde o botão do mouse desceu numa alça.
     pressed: Point<Pixels>,
-    _shelf: Subscription,
+    /// Quantas mudanças de ordem estão a caminho do servidor.
+    placing: usize,
+    placed: Task<()>,
+    _shelf: [Subscription; 2],
 }
 
 impl Tile {
@@ -67,7 +74,14 @@ impl Tile {
             name: widget.title.clone(),
             widget,
             piles: Arc::new([]),
-            _shelf: cx.observe(&shelf, |_, _, cx| cx.notify()),
+            _shelf: [
+                cx.observe(&shelf, |_, _, cx| cx.notify()),
+                cx.subscribe(&shelf, |this, _, event, cx| {
+                    if let shelf::Event::Placed { id, after } = *event {
+                        this.place(id, after, cx);
+                    }
+                }),
+            ],
             shelf,
             failed: false,
             size: Size::default(),
@@ -82,6 +96,8 @@ impl Tile {
             unsaved: false,
             leaving: false,
             pressed: Point::default(),
+            placing: 0,
+            placed: Task::ready(()),
         }
     }
 
@@ -105,7 +121,47 @@ impl Tile {
             self.name.clone_from(&widget.title);
         }
         self.widget = widget;
+        let cards = matches!(self.widget.r#type, Kind::Grid | Kind::Scroll);
+        self.shelf.update(cx, |shelf, cx| match shelf.order.grab {
+            Grab::Card(_) if cards => {}
+            _ if cards => shelf.grab_by(Grab::Card(false), cx),
+            Grab::Handle => {}
+            _ => shelf.grab_by(Grab::Handle, cx),
+        });
         self.load(cx);
+    }
+
+    /// As cartas voltam a abrir a obra.
+    pub fn stop_reordering(&self, cx: &mut Context<Self>) {
+        self.shelf.update(cx, |shelf, cx| {
+            if shelf.order.grab == Grab::Card(true) {
+                shelf.grab_by(Grab::Card(false), cx);
+            }
+        });
+    }
+
+    fn reordering(&self, cx: &App) -> bool {
+        self.shelf.read(cx).order.grab == Grab::Card(true)
+    }
+
+    fn place(&mut self, id: i64, after: Option<i64>, cx: &mut Context<Self>) {
+        // Uma leitura que já saiu traria a ordem de antes.
+        self.loading = Task::ready(());
+        self.placing += 1;
+        let before = std::mem::replace(&mut self.placed, Task::ready(()));
+        let (client, widget) = (self.client.clone(), self.widget.id);
+        self.placed = cx.spawn(async move |this, cx| {
+            before.await;
+            let writing =
+                cx.background_spawn(async move { client.place_in_widget(widget, id, after) });
+            // Recusada ou não, a releitura traz o que o servidor tem.
+            writing.await.ok();
+            this.update(cx, |this, cx| {
+                this.placing -= 1;
+                this.load(cx);
+            })
+            .ok();
+        });
     }
 
     /// De onde as obras vêm: as pilhas, ou a biblioteca.
@@ -124,7 +180,8 @@ impl Tile {
 
     /// Relê as obras, com as de antes na tela até a resposta chegar.
     pub fn load(&mut self, cx: &mut Context<Self>) {
-        if self.widget.r#type == Kind::Stats {
+        // Com uma mudança de ordem no ar, é ela que relê quando chega.
+        if self.widget.r#type == Kind::Stats || self.placing > 0 {
             return;
         }
         let (client, id) = (self.client.clone(), self.widget.id);
@@ -178,6 +235,15 @@ impl Tile {
                     .test_support(),
             )
             .when(self.editing, |this| this.child(self.controls(cx)))
+            .when(self.reordering(cx), |this| {
+                let done = Button::new("reordered")
+                    .outline()
+                    .xsmall()
+                    .label(copy::DONE)
+                    .accessibility_label(copy::REORDERED)
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_reordering(cx)));
+                this.child(done)
+            })
     }
 
     /// Uma parte dele por onde o ponteiro o pega.
@@ -254,6 +320,35 @@ impl Tile {
         Grid::new(self.inside().width.into(), false)
     }
 
+    fn slots(&self) -> Slots {
+        let list = || self.list.0.borrow().base_handle.clone();
+        match self.widget.r#type {
+            Kind::Scroll => Slots::strip(CARD, GAP, self.strip.clone()),
+            Kind::Grid => {
+                let grid = self.grid();
+                let slot = size(px(grid.slot), grid.card.height);
+                Slots::new(grid.columns, slot, GAP, list())
+            }
+            _ => Slots::new(1, size(self.inside().width, LINE), GAP, list()),
+        }
+    }
+
+    fn carried(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (kind, grid, width) = (self.widget.r#type, self.grid(), self.inside().width);
+        self.shelf.update(cx, |shelf, cx| match kind {
+            Kind::List => shelf.carried(size(width, LINE), cx, |entry, cx| entry.line(width, cx)),
+            Kind::Grid => {
+                let slot = size(px(grid.slot), grid.card.height);
+                shelf.carried(slot, cx, |entry, cx| entry.card(grid.card, false, cx))
+            }
+            _ => shelf.carried(CARD, cx, |entry, cx| entry.card(CARD, false, cx)),
+        })
+    }
+
+    fn put_down(&self, cx: &mut Context<Self>) {
+        self.shelf.update(cx, |shelf, cx| shelf.put_down(cx));
+    }
+
     fn rows(
         &mut self,
         rows: Range<usize>,
@@ -266,7 +361,10 @@ impl Tile {
                 return shelf.cards(rows, grid, false, window, cx);
             }
             shelf.lines(rows, Some(LINE_COVER), window, cx, |entry, cx| {
-                div().pb(px(GAP)).child(entry.line(width, cx))
+                let slot = size(width, LINE);
+                div()
+                    .pb(px(GAP))
+                    .child(entry.slot(slot, cx, |entry, cx| entry.line(width, cx)))
             })
         });
         rows.into_iter()
@@ -362,6 +460,14 @@ impl Render for Tile {
             (_, Some(0)) => Some((copy::NOTHING, palette.faint)),
             _ => None,
         };
+        if self.shelf.read(cx).order.carrying() && !cx.has_active_drag() {
+            // O GPUI pode ter largado o arrasto sem avisar.
+            self.shelf.update(cx, |shelf, cx| shelf.let_go(cx));
+        }
+        let slots = self.slots();
+        self.shelf
+            .update(cx, |shelf, _| shelf.order.slots = Some(slots));
+        let carried = self.carried(cx);
         let content = match (&note, entries) {
             (Some((text, color)), _) => {
                 self.shelf.update(cx, |shelf, cx| shelf.rest(window, cx));
@@ -374,7 +480,7 @@ impl Render for Tile {
             (None, Some(count)) => Some(self.list(count, cx)),
             (None, None) => None,
         };
-        let leaving = self.leaving;
+        let (leaving, reordering) = (self.leaving, self.reordering(cx));
         let motion = if leaving { "leave" } else { "enter" };
         div()
             .id(("widget", self.widget.id as usize))
@@ -388,14 +494,37 @@ impl Render for Tile {
             // Sombra e não borda: a borda sairia de dentro da altura, e um pixel já
             // corta a última fileira.
             .shadow(vec![BoxShadow {
-                color: palette.line,
+                color: if reordering {
+                    palette.accent
+                } else {
+                    palette.line
+                },
                 offset: point(px(0.), px(0.)),
                 blur_radius: px(0.),
-                spread_radius: px(1.),
+                spread_radius: px(if reordering { 2. } else { 1. }),
                 inset: false,
             }])
             .child(self.header(cx))
-            .child(div().flex_1().min_h_0().children(content))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .children(content)
+                    .children(carried),
+            )
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<Carried>, window, cx| {
+                    this.shelf.update(cx, |shelf, cx| {
+                        shelf.carry_to(event.event.position, window, cx);
+                    });
+                }),
+            )
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.put_down(cx)))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.put_down(cx)),
+            )
             .when(self.editing, |this| {
                 this.child(Self::corner(Side::Left, cx))
                     .child(Self::corner(Side::Right, cx))

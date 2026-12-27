@@ -209,6 +209,8 @@ impl Home {
                 cx.emit(Event::Removed(*id));
             }
             shelf::Event::Piled | shelf::Event::Stale => self.each(cx, Tile::load),
+            // A ordem é só daquele widget, e é ele quem a grava.
+            shelf::Event::Placed { .. } => {}
         }
     }
 
@@ -222,6 +224,7 @@ impl Home {
     /// A tela saiu da frente.
     pub fn rest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.switch(Mode::Looking, cx);
+        self.each(cx, |tile, cx| tile.stop_reordering(cx));
         for (tile, _) in self.tiles.iter().flatten() {
             let shelf = tile.read(cx).shelf.clone();
             shelf.update(cx, |shelf, cx| {

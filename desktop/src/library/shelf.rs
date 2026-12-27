@@ -1,6 +1,7 @@
 //! As obras que uma tela mostra, e tudo o que se faz com uma sem sair dela. Quem as
 //! escolhe e arruma é a tela.
 use super::actions::Open;
+use super::carry::{Order, Shift};
 use super::entry::EntryView;
 use super::fit::Grid;
 use crate::art::Covers;
@@ -58,6 +59,11 @@ pub enum Event {
     /// A capa desta obra mudou.
     Cover(i64),
     Removed(i64),
+    /// A obra ficou logo depois desta, ou no começo.
+    Placed {
+        id: i64,
+        after: Option<i64>,
+    },
     /// Uma escrita falhou: o que está na tela pode não ser o que o servidor tem.
     Stale,
 }
@@ -73,6 +79,7 @@ pub struct Shelf {
     /// As que estão sendo relidas no provedor, o que leva segundos.
     pub refreshing: HashSet<i64>,
     pub open: Option<Open>,
+    pub order: Order,
     _covers: Subscription,
 }
 
@@ -90,11 +97,14 @@ impl Shelf {
             saving: HashSet::new(),
             refreshing: HashSet::new(),
             open: None,
+            order: Order::default(),
         }
     }
 
     /// Troca a lista inteira. O painel da obra que saiu dela não tem mais de quem falar.
     pub fn show_all(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
+        // A ordem que chega é a que vale, e não há para onde devolver a obra na mão.
+        self.let_go(cx);
         self.entries = Some(entries);
         if self
             .open
@@ -256,8 +266,10 @@ impl Shelf {
         });
     }
 
-    fn view<'a>(&'a self, entry: &'a Entry, cx: &App) -> EntryView<'a> {
+    fn view<'a>(&'a self, entry: &'a Entry, shift: Shift, cx: &App) -> EntryView<'a> {
         EntryView {
+            grab: self.order.grab,
+            shift,
             entry,
             image: self.covers.read(cx).image(entry.id),
             media_type: self.vocabulary.info(&entry.media_type),
@@ -285,9 +297,12 @@ impl Shelf {
             self.hold(visible.clone(), cover, window, cx);
         }
         let entries = self.entries.as_deref().unwrap_or_default();
-        let views: Vec<_> = entries[visible]
-            .iter()
-            .map(|entry| self.view(entry, cx))
+        let views: Vec<_> = visible
+            .map(|index| {
+                let entry = &entries[index];
+                let shift = self.order.shift(entry.id, index, window, cx);
+                self.view(entry, shift, cx)
+            })
             .collect();
         views.chunks(columns).map(|row| draw(row, cx)).collect()
     }
@@ -299,11 +314,16 @@ impl Shelf {
         card: Size<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> Vec<Div> {
         self.hold(visible.clone(), Some(card), window, cx);
-        self.entries.as_deref().unwrap_or_default()[visible]
-            .iter()
-            .map(|entry| self.view(entry, cx).card(card, false, cx))
+        let entries = self.entries.as_deref().unwrap_or_default();
+        visible
+            .map(|index| {
+                let entry = &entries[index];
+                let shift = self.order.shift(entry.id, index, window, cx);
+                let view = self.view(entry, shift, cx);
+                view.slot(card, cx, |view, cx| view.card(card, false, cx))
+            })
             .collect()
     }
 
@@ -335,13 +355,24 @@ impl Shelf {
                 .pb(px(grid.gap))
                 .gap(px(grid.gap))
                 .children(row.iter().map(|entry| {
-                    div()
-                        .w(px(grid.slot))
-                        .flex()
+                    let slot = size(px(grid.slot), grid.card.height);
+                    entry
+                        .slot(slot, cx, |entry, cx| entry.card(grid.card, small, cx))
                         .flex_none()
-                        .justify_center()
-                        .child(entry.card(grid.card, small, cx))
                 }))
         })
+    }
+
+    /// A obra que está na mão, por cima da lista.
+    pub fn carried(
+        &self,
+        slot: Size<Pixels>,
+        cx: &mut Context<Self>,
+        draw: impl FnOnce(&EntryView, &mut Context<Self>) -> AnyElement,
+    ) -> Option<Div> {
+        let (entry, at) = self.in_hand()?;
+        let view = self.view(entry, Shift::default(), cx);
+        let held = view.slot(slot, cx, draw);
+        Some(held.absolute().left(at.x).top(at.y).opacity(0.7))
     }
 }

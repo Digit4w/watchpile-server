@@ -1397,3 +1397,105 @@ fn moves_and_resizes_widgets(cx: &mut TestAppContext) {
     assert_eq!(layout().len(), 3);
     backend.close().unwrap();
 }
+
+#[gpui_kit::test]
+fn reorders_the_titles_of_a_widget(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let dir = TempDir::new("home-reorder");
+    let (backend, client) = signed_in(&dir, cx);
+    let titles = ["D", "C", "B", "A"].map(|title| add(&client, "anime", title, Some(12)));
+    let [d, c, b, a] = titles;
+    let widget = |widget| client.add_widget(widget).unwrap().id as usize;
+    let list = widget(json!({ "type": "list", "w": 6, "h": 5 }));
+    let grid = widget(json!({ "type": "grid", "x": 6, "w": 6, "h": 7 }));
+    let strip = widget(json!({ "type": "scroll", "y": 7, "w": 6, "h": 4 }));
+    let order = |widget: usize| {
+        let entries = client.widget_entries(widget as i64).unwrap();
+        let ids = entries.into_iter().map(|entry| entry.id as usize);
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(order(list), [a, b, c, d]);
+
+    let window = open_app(size(px(1280.), px(1100.)), &backend, cx);
+    let drag = |cx: &mut TestAppContext, widget: usize, from: usize, onto: usize| {
+        update(window, cx, |window, cx| {
+            let mut place = |name: &'static str, entry| {
+                let widget = window.within(("widget", widget));
+                widget.find((name, entry)).bounds()
+            };
+            let by = place("entry", onto).origin - place("entry", from).origin;
+            let grip = place("grip", from).center();
+            window.drag(grip, grip + by, cx);
+        });
+    };
+
+    // Na lista, pela alça.
+    drag(cx, list, a, c);
+    assert_eq!(order(list), [b, c, a, d]);
+    drag(cx, list, d, b);
+    assert_eq!(order(list), [d, b, c, a]);
+    // A ordem é só dele.
+    assert_eq!(order(grid), [a, b, c, d]);
+
+    // Com o foco na alça, as setas fazem o mesmo.
+    update(window, cx, |window, cx| {
+        window.within(("widget", list)).click(("grip", d), cx);
+        window.press("up", cx);
+        window.press("left", cx);
+        window.press("down", cx);
+    });
+    assert_eq!(order(list), [b, d, c, a]);
+    update(window, cx, |window, cx| window.press("down", cx));
+    assert_eq!(order(list), [b, c, d, a]);
+
+    // Numa carta, só depois de pedir no menu.
+    let enter = |cx: &mut TestAppContext, widget: usize, entry: usize| {
+        update(window, cx, |window, cx| {
+            let mut widget = window.within(("widget", widget));
+            assert!(widget.try_find(("grip", entry)).is_none());
+            widget.click(("actions", entry), cx);
+        });
+        update(window, cx, |window, cx| window.click("reorder", cx));
+    };
+    enter(cx, grid, b);
+    drag(cx, grid, a, d);
+    assert_eq!(order(grid), [b, c, d, a]);
+    update(window, cx, |window, cx| {
+        let mut grid = window.within(("widget", grid));
+        assert!(grid.try_find(("open", a)).is_none());
+        grid.click("reordered", cx);
+    });
+    update(window, cx, |window, _| {
+        let grid = window.within(("widget", grid));
+        assert!(grid.try_find(("grip", a)).is_none());
+        assert!(grid.try_find(("open", a)).is_some());
+    });
+    enter(cx, strip, b);
+    drag(cx, strip, c, a);
+    assert_eq!(order(strip), [c, a, b, d]);
+
+    // Com Esc no meio, ela volta.
+    update(window, cx, |window, cx| {
+        let list = window.within(("widget", list));
+        let from = list.find(("grip", b)).bounds().center();
+        window.pointer_down(from, MouseButton::Left, cx);
+        for down in [40., 150.] {
+            let event = MouseMoveEvent {
+                position: from + point(px(0.), px(down)),
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseMove(event), cx);
+            window.render_frame(cx);
+        }
+        window.press("escape", cx);
+        window.pointer_up(from, MouseButton::Left, cx);
+    });
+    assert_eq!(order(list), [b, c, d, a]);
+    update(window, cx, |window, _| {
+        let list = window.within(("widget", list));
+        let top = |entry| list.find(("entry", entry)).bounds().origin.y;
+        assert!(top(b) < top(c));
+    });
+    backend.close().unwrap();
+}

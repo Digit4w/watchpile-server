@@ -1,5 +1,6 @@
 //! `/library`: todas as obras de quem entrou.
 mod actions;
+pub mod carry;
 pub mod entry;
 pub mod fit;
 mod form;
@@ -86,7 +87,10 @@ impl Library {
                 }
                 shelf::Event::Removed(_) => this.count_one_less(cx),
                 shelf::Event::Stale => this.reload(Duration::ZERO, cx),
-                shelf::Event::Changed { .. } | shelf::Event::Cover(_) | shelf::Event::Piled => {}
+                shelf::Event::Changed { .. }
+                | shelf::Event::Cover(_)
+                | shelf::Event::Piled
+                | shelf::Event::Placed { .. } => {}
             }),
         ];
         let prefs = Prefs::load(&client.data_dir);
