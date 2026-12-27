@@ -7,6 +7,7 @@ use crate::library::title::{self, Found, Title, found};
 use crate::library::{self, Library};
 use crate::piles::page::{self, PilePage};
 use crate::piles::{self, Piles, Pins};
+use crate::search::{self, Search};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::pressable;
 use gpui_kit::component::Icon;
@@ -27,12 +28,13 @@ pub struct Shell {
     home: Entity<Home>,
     library: Entity<Library>,
     piles: Entity<Piles>,
+    search: Entity<Search>,
     pins: Entity<Pins>,
     /// As telas abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
-    _places: [Subscription; 4],
+    _places: [Subscription; 5],
 }
 
 /// Aonde a navegação leva.
@@ -41,6 +43,7 @@ enum Place {
     Home,
     Library,
     Piles,
+    Search,
 }
 
 enum Page {
@@ -108,6 +111,25 @@ impl Shell {
                     this.visit(entry.as_ref().clone(), window, cx);
                 }
             });
+        let search = cx.new(|cx| Search::new(client.clone(), window, cx));
+        let from_search =
+            cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
+                search::Event::SignedOut => cx.emit(LoggedOut),
+                search::Event::Open(title, types) => {
+                    this.types.clone_from(types);
+                    this.look(title.as_ref().clone(), window, cx);
+                }
+                search::Event::Owned(entry, types) => {
+                    this.types.clone_from(types);
+                    this.visit(entry.as_ref().clone(), window, cx);
+                }
+                search::Event::Added => this.library.update(cx, |library, cx| library.added(cx)),
+                search::Event::Library(term) => {
+                    this.go(Place::Library, window, cx);
+                    this.library
+                        .update(cx, |library, cx| library.look_for(term, window, cx));
+                }
+            });
         home.update(cx, |home, cx| home.load(cx));
         Self {
             client,
@@ -116,10 +138,11 @@ impl Shell {
             home,
             library,
             piles,
+            search,
             pins,
             pages: Vec::new(),
             types: Vec::new(),
-            _places: [from_home, from_library, from_piles, from_pins],
+            _places: [from_home, from_library, from_piles, from_pins, from_search],
         }
     }
 
@@ -246,6 +269,7 @@ impl Shell {
         match self.place {
             Place::Home => self.home.update(cx, |home, cx| home.load(cx)),
             Place::Piles => self.piles.update(cx, |piles, cx| piles.load(cx)),
+            Place::Search => self.search.update(cx, |search, cx| search.load(cx)),
             Place::Library => {}
         }
     }
@@ -258,6 +282,7 @@ impl Shell {
                     .library
                     .update(cx, |library, cx| library.rest(window, cx)),
                 Place::Piles => self.piles.update(cx, |piles, cx| piles.rest(window, cx)),
+                Place::Search => self.search.update(cx, |search, cx| search.rest(cx)),
             }
             self.place = to;
         }
@@ -351,6 +376,7 @@ impl Shell {
             Place::Home => ("nav-home", nav::HOME, "home.svg"),
             Place::Library => ("nav-library", nav::LIBRARY, "library.svg"),
             Place::Piles => ("nav-piles", nav::PILES, "pile.svg"),
+            Place::Search => ("nav-search", nav::SEARCH, "icons/search.svg"),
         };
         let on = self.place == to;
         let color = if on { palette.surface } else { palette.muted };
@@ -411,7 +437,8 @@ impl Shell {
                     .gap_1()
                     .child(self.destination(Place::Home, cx))
                     .child(self.destination(Place::Library, cx))
-                    .child(self.destination(Place::Piles, cx)),
+                    .child(self.destination(Place::Piles, cx))
+                    .child(self.destination(Place::Search, cx)),
             )
             .child(div().flex_1().min_h_0().mt_6().child(self.pins.clone()))
             .child(
@@ -442,6 +469,7 @@ impl Render for Shell {
                             Place::Home => this.child(self.home.clone()),
                             Place::Library => this.child(self.library.clone()),
                             Place::Piles => this.child(self.piles.clone()),
+                            Place::Search => this.child(self.search.clone()),
                         },
                     }),
             )

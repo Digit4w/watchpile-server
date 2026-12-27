@@ -8,7 +8,7 @@ pub use crate::{
         home_widgets::{Filter, Kind, Widget},
         media_types::MediaType,
         piles::{Pile, PileWithDetails, Preview, Sort as PileSort},
-        preferences::Visibility,
+        preferences::{SearchSources, Visibility},
         providers::{
             detail::{Reason, Relation},
             fields::encode,

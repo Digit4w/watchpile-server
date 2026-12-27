@@ -16,6 +16,7 @@ mod login;
 mod page_rows;
 mod piles;
 mod prefs;
+mod search;
 mod setup;
 mod shell;
 #[cfg(test)]

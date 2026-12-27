@@ -29,7 +29,7 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | `/` (Home) | os widgets de lista, grade e fita, com as ações das obras, reordenar as obras de cada um, e adicionar, configurar, arrastar, redimensionar e remover widgets | o widget de números, que também falta na web |
 | `/piles` | três modos, busca, ordenação, criar, editar com a capa, e apagar | |
 | `/piles/:id` | quatro modos, busca, tipo, ordenação, editar, apagar, fixar na sidebar, adicionar, tirar e reordenar obras, e as ações delas | |
-| `/search` | | tudo |
+| `/search` | tipo e fonte dentro do campo, fonte guardada na conta, resultados com o que já é da pessoa, os motivos de não haver resposta, e adicionar à mão | o atalho do admin para a tela de provedores, que ainda não existe |
 | `/notifications` | | tudo |
 | `/settings/*` | | tudo |
 | Janela | servidor embutido, sessão guardada, menu do macOS | recolher a sidebar, atualizar o app, servir o client web à rede, empacotar |

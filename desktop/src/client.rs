@@ -2,6 +2,7 @@
 use anyhow::anyhow;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,8 +11,8 @@ use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
     Credentials, Details, Entry, History, Link, MediaType, Pile, PileSort, PileWithDetails,
-    ProviderName, Reason, Refusal, Relation, Results, Sort, Status, Unit, Units, User, Visibility,
-    Widget, encode, setup,
+    ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status, Unit, Units,
+    User, Visibility, Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -220,6 +221,19 @@ impl Client {
 
     pub fn visibility(&self) -> Result<Visibility> {
         self.get("/api/preferences/media-types")
+    }
+
+    /// A fonte que a pessoa prefere em cada tipo.
+    pub fn search_sources(&self) -> Result<BTreeMap<String, String>> {
+        let SearchSources { sources } = self.get("/api/preferences/search-sources")?;
+        Ok(sources)
+    }
+
+    pub fn set_search_source(&self, media_type: &str, provider: &str) -> Result<()> {
+        let path = format!("/api/preferences/search-sources/{}", encode(media_type));
+        let request = self.agent.put(format!("{}{path}", self.origin));
+        self.send(request, json!({ "provider": provider }))?;
+        Ok(())
     }
 
     pub fn entries(&self, filters: &Filters, sort: Sort) -> Result<Vec<Entry>> {

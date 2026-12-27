@@ -101,9 +101,10 @@ async fn set_media_types(
     Ok(Json(visibility))
 }
 
-#[derive(Serialize)]
-struct SearchSources {
-    sources: BTreeMap<String, String>,
+#[derive(Serialize, Deserialize)]
+pub struct SearchSources {
+    /// Tipo → provedor. Só o que a pessoa escolheu.
+    pub sources: BTreeMap<String, String>,
 }
 
 /// Escolha por um provedor que deixou de servir o tipo não conta.

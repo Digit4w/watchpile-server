@@ -2048,3 +2048,179 @@ fn reorders_the_titles_of_a_widget(cx: &mut TestAppContext) {
     });
     backend.close().unwrap();
 }
+
+/// Digita na busca e espera ela sair.
+fn look_up(term: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    update(window, cx, |window, cx| {
+        window.click("search", cx);
+        window.press("secondary-a", cx);
+        window.input(term, cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn searches_the_providers(cx: &mut TestAppContext) {
+    let dir = TempDir::new("search");
+    let (backend, client) = signed_in(&dir, cx);
+    fake_tmdb(&dir, |path| {
+        let show = |id: i64, name: &str| json!({ "id": id, "name": name });
+        match path {
+            "/tv/8" => Some(show(8, "Another Show")),
+            "/search/tv" => Some(json!({
+                "results": [show(7, "The Show"), show(8, "Another Show")],
+            })),
+            "/search/movie" => Some(json!({ "results": [] })),
+            _ => None,
+        }
+    });
+    second_provider(&dir);
+    client
+        .add_entry(json!({
+            "mediaType": "tv",
+            "title": "The Show",
+            "source": { "provider": "tmdb", "externalId": "7" },
+        }))
+        .unwrap();
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let heading = |window: &Window| window.find("title-name").label().unwrap().to_owned();
+    let notice = |window: &Window| window.find("notice").label().unwrap().to_owned();
+
+    // O primeiro tipo com fonte é o que abre, e a tela diz onde vai procurar.
+    update(window, cx, |window, cx| window.click("nav-search", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(notice(window), "Nothing searched yet");
+        let field = window.find("search").label().map(str::to_owned);
+        assert_eq!(field.as_deref(), Some("Search Movies on TMDB"));
+        // Com uma fonte só não há o que trocar.
+        assert!(window.try_find("search-source").is_none());
+    });
+    look_up("show", window, cx);
+    update(window, cx, |window, cx| {
+        assert_eq!(notice(window), "No results for “show”");
+        window.click("search-scope", cx);
+    });
+    // Trocar de tipo procura de novo o que já estava escrito.
+    update(window, cx, |window, cx| window.click("scope-tv", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 results");
+        assert!(window.try_find(("found", 0usize)).is_none());
+        window.click(("found", 1usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(heading(window), "Another Show");
+        window.click("add-title", cx);
+    });
+    update(window, cx, |window, cx| window.click("save-entry", cx));
+    update(window, cx, |window, cx| window.click("back", cx));
+    // De volta, o que entrou na biblioteca já aparece como da pessoa.
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 results");
+        window.click(("owned", 1usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(heading(window), "Another Show");
+        assert!(window.try_find("status").is_some());
+        window.click("back", cx);
+    });
+
+    // A outra fonte tem outros ids, e nada dela é da pessoa.
+    update(window, cx, |window, cx| window.click("search-source", cx));
+    update(window, cx, |window, cx| window.click("source-zine", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(count(window), "2 results");
+        assert!(window.try_find(("owned", 0usize)).is_none());
+        assert!(window.try_find(("found", 0usize)).is_some());
+    });
+    assert_eq!(client.search_sources().unwrap()["tv"], "zine");
+
+    // O tipo fica neste aparelho, e a fonte na conta.
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-search", cx));
+    update(window, cx, |window, cx| {
+        let field = window.find("search").label().map(str::to_owned);
+        assert_eq!(field.as_deref(), Some("Search Series on Zine"));
+        window.click("search-scope", cx);
+    });
+    // Pelo menu, a fonte de um tipo se troca sem estar nele.
+    update(window, cx, |window, cx| window.click("scope-movie", cx));
+    update(window, cx, |window, cx| window.click("search-scope", cx));
+    update(window, cx, |window, cx| window.click("sources-of-tv", cx));
+    update(window, cx, |window, cx| window.click("source-tmdb", cx));
+    update(window, cx, |window, _| {
+        let field = window.find("search").label().map(str::to_owned);
+        assert_eq!(field.as_deref(), Some("Search Series on TMDB"));
+        assert!(window.try_find("scope-tv").is_none());
+    });
+    assert_eq!(client.search_sources().unwrap()["tv"], "tmdb");
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn says_why_there_was_nowhere_to_search(cx: &mut TestAppContext) {
+    let dir = TempDir::new("nowhere");
+    let (backend, client) = signed_in(&dir, cx);
+    fake_tmdb(&dir, |_| None);
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute(
+            "DELETE FROM media_type_providers WHERE media_type_slug = 'book'",
+            [],
+        )
+        .unwrap();
+    add(&client, "tv", "The Show", None);
+    add(&client, "tv", "Something else", None);
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let notice = |window: &Window| window.find("notice").label().unwrap().to_owned();
+    let scope = |slug: &'static str, cx: &mut TestAppContext| {
+        update(window, cx, |window, cx| window.click("search-scope", cx));
+        update(window, cx, |window, cx| window.click(slug, cx));
+    };
+    update(window, cx, |window, cx| window.click("nav-search", cx));
+
+    // Sem fonte a tela responde sozinha, antes de alguém digitar.
+    scope("scope-book", cx);
+    update(window, cx, |window, cx| {
+        assert_eq!(notice(window), "No source for Books");
+        assert!(window.try_find("search-again").is_none());
+        window.click("add-by-hand", cx);
+    });
+    update(window, cx, |window, cx| {
+        window.input("Um livro", cx);
+        window.click("save-entry", cx);
+    });
+    let entries = client.entries(&Filters::default(), Sort::Added).unwrap();
+    assert_eq!(entries.len(), 3);
+
+    // Falta a chave: repetir não resolve.
+    scope("scope-game", cx);
+    look_up("show", window, cx);
+    update(window, cx, |window, _| {
+        assert_eq!(notice(window), "This source needs a key");
+        assert!(window.try_find("search-again").is_none());
+        assert!(window.try_find("add-by-hand").is_some());
+    });
+
+    // A fonte falhou: dá para tentar de novo, ou procurar no que já se tem.
+    scope("scope-tv", cx);
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("add-by-hand").is_none());
+        window.click("search-again", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("notice").is_some());
+        window.click("to-library", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 of 3 titles");
+        window.click("nav-search", cx);
+    });
+    // O que se procurava continua lá.
+    update(window, cx, |window, _| {
+        assert!(window.try_find("search-again").is_some());
+    });
+    backend.close().unwrap();
+}

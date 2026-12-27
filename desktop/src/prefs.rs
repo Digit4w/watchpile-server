@@ -40,6 +40,8 @@ pub struct Prefs {
     pub piles_view: ViewMode,
     /// Dentro de uma pilha.
     pub pile_view: ViewMode,
+    /// Em que tipo se procurou por último.
+    pub search_type: Option<String>,
 }
 
 impl Prefs {
