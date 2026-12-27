@@ -11,17 +11,17 @@ the spirit of Yamtrack, Trakt and Suwayomi. One server, many clients: this
 repository exposes a documented HTTP API (`openapi.json`) and, by default, also
 serves the official web client.
 
-> **Current state: `v0.2.3`, a public test release.** There is a
+> **Current state: `v0.3.0`, a public test release.** There is a
 > published image and there are ready-made installers — the sections below lead
 > with those, and building from source stays documented right after.
 >
-> **"Alpha" here is not modesty, and the reason is specific: there is no
-> migration upgrade test between versions.** An installation that skips a
-> release applies the migrations in sequence, and nobody has proven that
-> sequence works. Whoever has hundreds of imported titles is the one who feels
-> it most if it goes wrong — **back up the `.db` before upgrading** (see
-> [Backup](#backup)). The `0.x` in the version number is the same warning, in
-> machine-readable form.
+> **"Alpha" here is not modesty, and the reason is specific: the database
+> still changes shape between versions.** Upgrading from any published version,
+> skipping releases or not, is tested before each one ships, but against made-up
+> libraries and not yours. Whoever has hundreds of imported titles is the one
+> who feels it most if it goes wrong — **back up the `.db` before upgrading**
+> (see [Backup](#backup)). The `0.x` in the version number is the same warning,
+> in machine-readable form.
 >
 > Two things you will meet before any feature: **nothing is signed** (Windows
 > warns that the publisher is unknown; macOS only opens it with right-click →
@@ -43,14 +43,14 @@ database container — SQLite is a file in the volume.
 
 ```bash
 docker run -d --name watchpile -p 3210:3210 -v ./data:/data \
-  ghcr.io/digit4w/watchpile:0.2.3
+  ghcr.io/digit4w/watchpile:0.3.0
 ```
 
 Or grab just the `compose.yaml` from this repository and swap `build: .` for
-`image: ghcr.io/digit4w/watchpile:0.2.3`. **You don't need to clone anything** —
+`image: ghcr.io/digit4w/watchpile:0.3.0`. **You don't need to clone anything** —
 the image already ships the web client inside.
 
-**Two tags, and the choice is about upgrading:** `:0.2.3` is what you pin in a
+**Two tags, and the choice is about upgrading:** `:0.3.0` is what you pin in a
 `compose.yaml` that must not change on its own; `:latest` follows along. While
 the project is in `0.x`, `:latest` may bring a breaking change — see the warning
 above.
@@ -161,8 +161,8 @@ in Settings.
 ### Node directly (no Docker, no Electron)
 
 For those who already run a process supervisor (PM2, systemd) and would rather
-not run Docker. It is the same binary as the other two modes — what changes is
-only who starts the process.
+not run Docker. It is the server the desktop app runs, on Node. The Docker image
+runs the same API rewritten in Rust, and both open the same database.
 
 ```bash
 git clone https://github.com/Digit4w/watchpile-server.git
@@ -214,9 +214,9 @@ always copy both. Up to `0.2.2`, stopping the
 container always left one behind; later versions fold it into the `.db` on a
 normal stop.
 
-> **Do this before upgrading**, while the project is in `0.x`. There is no
-> migration upgrade test between versions, and migrations run on their own at
-> startup — if something goes wrong, the backup is what you have.
+> **Do this before upgrading**, while the project is in `0.x`. Migrations run on
+> their own at startup and there is no going back to the previous version
+> afterwards — if something goes wrong, the backup is what you have.
 
 ## Configuration
 

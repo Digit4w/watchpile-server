@@ -36,7 +36,12 @@ const ListQuerySchema = z.object({
   locale: LocaleSchema.optional(),
 })
 
-const CreateBodySchema = z.object({
+/**
+ * Os campos SEM valor padrão. O create os aplica abaixo, e o PATCH fica com o
+ * cru, porque `.partial()` não desfaz `.default()`: escolher só o provedor
+ * religaria o contador e desligaria o tempo de um tipo que ninguém editou.
+ */
+const MediaTypeFieldsSchema = z.object({
   /**
    * Enum, e não string livre. Duas coisas saem daí de uma vez: o servidor
    * recusa um glifo que não existe, e **o cliente recebe o acervo pelos tipos
@@ -51,15 +56,20 @@ const CreateBodySchema = z.object({
    * Há o que contar? Padrão `true` porque contar é o caso comum — dos seis
    * embarcados, só `movie` e `game` dizem que não (07/09/2026).
    */
-  countsProgress: z.boolean().default(true),
+  countsProgress: z.boolean(),
   /**
    * Registra tempo investido? Padrão `false`, ao contrário de `countsProgress`:
    * a maioria dos tipos não tem tempo a registrar, e um campo a mais em toda
    * obra de toda instalação seria o oposto de *preferência existe onde o
    * sistema não tem opinião*.
    */
-  tracksTime: z.boolean().default(false),
+  tracksTime: z.boolean(),
   names: NameMapSchema,
+})
+
+const CreateBodySchema = MediaTypeFieldsSchema.extend({
+  countsProgress: z.boolean().default(true),
+  tracksTime: z.boolean().default(false),
 })
 
 /**
@@ -92,7 +102,7 @@ const TemplateSchema = z.object({
  * carrega e o filtro de widget o guarda em JSON (`media-types.slug.ts`).
  * Renomear o tipo muda o NOME, que é texto por idioma.
  */
-const UpdateBodySchema = CreateBodySchema.partial().extend({
+const UpdateBodySchema = MediaTypeFieldsSchema.partial().extend({
   /**
    * O provedor padrão do tipo — quem responde a busca dele (brief, 3.10).
    *

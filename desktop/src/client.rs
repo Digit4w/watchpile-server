@@ -1,0 +1,159 @@
+//! O cliente HTTP. As rotas são as mesmas do client web.
+use anyhow::anyhow;
+use serde::{Serialize, de::DeserializeOwned};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use ureq::http::{Response, header};
+use watchpile_server::api::{Credentials, User, setup};
+
+#[derive(Debug)]
+pub enum Failure {
+    /// O servidor respondeu que não, com este status.
+    Refused(u16),
+    /// Não houve resposta, ou ela não era o que se esperava.
+    Broken(anyhow::Error),
+}
+
+impl<E: Into<anyhow::Error>> From<E> for Failure {
+    fn from(error: E) -> Self {
+        Self::Broken(error.into())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Failure>;
+
+#[derive(Clone)]
+pub struct Client {
+    origin: Arc<str>,
+    agent: ureq::Agent,
+    session: Arc<Session>,
+}
+
+impl Client {
+    pub fn new(origin: &str, data_dir: &Path) -> Self {
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            // Um proxy do sistema não tem o que fazer entre o app e ele mesmo.
+            .proxy(None)
+            .build();
+        Self {
+            origin: origin.into(),
+            agent: config.into(),
+            session: Arc::new(Session::open(data_dir.join("session"))),
+        }
+    }
+
+    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
+        let request = self.agent.get(format!("{}{path}", self.origin));
+        read(
+            request
+                .header(header::COOKIE, self.session.cookie())
+                .call()?,
+        )
+    }
+
+    fn post(&self, path: &str, body: impl Serialize) -> Result<Response<ureq::Body>> {
+        let request = self.agent.post(format!("{}{path}", self.origin));
+        accepted(
+            request
+                .header(header::COOKIE, self.session.cookie())
+                .send_json(body)?,
+        )
+    }
+
+    pub fn setup_status(&self) -> Result<setup::Status> {
+        self.get("/api/setup/status")
+    }
+
+    /// `None` é "sem sessão": resposta, e não falha.
+    pub fn me(&self) -> Result<Option<User>> {
+        match self.get("/api/auth/me") {
+            Ok(user) => Ok(Some(user)),
+            Err(Failure::Refused(401)) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    pub fn log_in(&self, credentials: &Credentials) -> Result<User> {
+        self.enter("/api/auth/login", credentials)
+    }
+
+    pub fn create_admin(&self, credentials: &Credentials) -> Result<User> {
+        self.enter("/api/setup/account", credentials)
+    }
+
+    fn enter(&self, path: &str, credentials: &Credentials) -> Result<User> {
+        let response = self.post(path, credentials)?;
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok()?.split(';').next())
+            .ok_or_else(|| anyhow!("the server did not send a session"))?;
+        self.session.keep(cookie)?;
+        read(response)
+    }
+
+    pub fn log_out(&self) -> Result<()> {
+        match self.post("/api/auth/logout", ()) {
+            // Sessão que o servidor já esqueceu também é estar fora.
+            Ok(_) | Err(Failure::Refused(401)) => Ok(self.session.forget()?),
+            Err(failure) => Err(failure),
+        }
+    }
+}
+
+fn accepted(response: Response<ureq::Body>) -> Result<Response<ureq::Body>> {
+    if response.status().is_success() {
+        Ok(response)
+    } else {
+        Err(Failure::Refused(response.status().as_u16()))
+    }
+}
+
+fn read<T: DeserializeOwned>(response: Response<ureq::Body>) -> Result<T> {
+    Ok(accepted(response)?.body_mut().read_json()?)
+}
+
+/// A sessão, guardada ao lado do banco para o app abrir já logado.
+struct Session {
+    path: PathBuf,
+    cookie: Mutex<Option<String>>,
+}
+
+impl Session {
+    fn open(path: PathBuf) -> Self {
+        let cookie = std::fs::read_to_string(&path).ok();
+        Self {
+            path,
+            cookie: Mutex::new(cookie),
+        }
+    }
+
+    fn cookie(&self) -> String {
+        let cookie = self.cookie.lock().unwrap_or_else(PoisonError::into_inner);
+        cookie.clone().unwrap_or_default()
+    }
+
+    fn set(&self, cookie: Option<String>) {
+        *self.cookie.lock().unwrap_or_else(PoisonError::into_inner) = cookie;
+    }
+
+    fn keep(&self, cookie: &str) -> std::io::Result<()> {
+        self.set(Some(cookie.to_owned()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        // Quem lê este arquivo entra na conta.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(&self.path)?.write_all(cookie.as_bytes())
+    }
+
+    fn forget(&self) -> std::io::Result<()> {
+        self.set(None);
+        match std::fs::remove_file(&self.path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+}

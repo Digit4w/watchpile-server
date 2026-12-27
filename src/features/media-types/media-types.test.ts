@@ -474,6 +474,22 @@ describe('PATCH /api/media-types/{slug}', () => {
     expect(updated.names['pt-BR']?.name).toBe('Livro')
   })
 
+  it('escolher a fonte não mexe no que o tipo conta nem no tempo dele', async () => {
+    // `game` é o tipo em que os dois valores são o contrário do padrão da
+    // criação. Com `book` metade da troca passaria despercebida.
+    const cookie = await signUpAdmin()
+    const res = await app.request('/api/media-types/game', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ defaultProvider: null }),
+    })
+
+    expect(await res.json()).toMatchObject({
+      countsProgress: false,
+      tracksTime: true,
+    })
+  })
+
   it('substitui o mapa inteiro, para que apagar uma tradução seja possível', async () => {
     const cookie = await signUpAdmin()
     const res = await app.request('/api/media-types/book', {
