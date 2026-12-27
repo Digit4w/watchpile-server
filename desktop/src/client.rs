@@ -11,9 +11,9 @@ use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
     Audience, Cleared, Credentials, Details, Entry, History, ImportMode, ImportStatus, Link,
-    MediaType, Meta, Notifications, Pile, PileSort, PileWithDetails, Probed, Provider,
-    ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status, Storage,
-    Template, Unit, Units, Unread, User, Visibility, Widget, encode, setup,
+    LogFilter, LogPage, MediaType, Meta, Notifications, Pile, PileSort, PileWithDetails, Probed,
+    Provider, ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status,
+    Storage, Template, Unit, Units, Unread, User, Visibility, Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -69,6 +69,16 @@ impl Source {
             Self::Provider(_) => self.path(),
         }
     }
+}
+
+/// O nome que o servidor deu ao arquivo, e o conteúdo.
+pub type Download = (String, Vec<u8>);
+
+/// Que parte do log se pede. O instante é o de uma linha que já se tem.
+pub enum Slice {
+    Newest,
+    Before(f64),
+    After(f64),
 }
 
 /// O que o servidor guarda porque pode buscar de novo.
@@ -314,16 +324,38 @@ impl Client {
         Ok(cleared.bytes)
     }
 
-    /// A biblioteca num arquivo: o nome que o servidor deu, e o conteúdo.
-    pub fn export(&self) -> Result<(String, Vec<u8>)> {
-        let mut response = self.fetch("/api/export/entries.csv", [])?;
+    /// A biblioteca num arquivo.
+    pub fn export(&self) -> Result<Download> {
+        self.download("/api/export/entries.csv")
+    }
+
+    /// Todos os arquivos do log, num só.
+    pub fn log_files(&self) -> Result<Download> {
+        self.download("/api/logs/download")
+    }
+
+    fn download(&self, path: &str) -> Result<Download> {
+        let mut response = self.fetch(path, [])?;
         let name = response
             .headers()
             .get(header::CONTENT_DISPOSITION)
             .and_then(|value| value.to_str().ok()?.split('"').nth(1))
             .ok_or_else(|| anyhow!("the server did not name the file"))?
             .to_owned();
-        Ok((name, response.body_mut().read_to_vec()?))
+        // O teto do `ureq` é de 10 MB, e o log passa disso.
+        let body = response.body_mut().with_config().limit(u64::MAX);
+        Ok((name, body.read_to_vec()?))
+    }
+
+    /// As linhas mais novas do log, só as de antes ou só as de depois de um instante.
+    pub fn logs(&self, filter: LogFilter, slice: Slice) -> Result<LogPage> {
+        let level = ("level", filter.as_str());
+        let path = "/api/logs";
+        read(match slice {
+            Slice::Newest => self.fetch(path, [level]),
+            Slice::Before(at) => self.fetch(path, [level, ("before", &at.to_string())]),
+            Slice::After(at) => self.fetch(path, [level, ("after", &at.to_string())]),
+        }?)
     }
 
     pub fn import_status(&self) -> Result<ImportStatus> {

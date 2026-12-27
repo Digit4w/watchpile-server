@@ -1,21 +1,12 @@
 //! A biblioteca num arquivo que este mesmo servidor lê de volta.
+use super::saving::{Saving, keep};
 use super::{Event, Panel, Section, described, header, row, signed_out, status};
 use crate::client::{Client, Filters};
 use crate::copy::settings::export as copy;
-use crate::widgets::field_error;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::*;
-use std::path::PathBuf;
 use watchpile_server::api::Sort;
-
-enum Saving {
-    Idle,
-    Running,
-    /// Onde o arquivo ficou.
-    Done(PathBuf),
-    Failed(&'static str),
-}
 
 pub struct Export {
     client: Client,
@@ -39,26 +30,7 @@ impl Export {
         let asking = cx.background_spawn(async move { client.export() });
         cx.spawn(async move |this, cx| {
             let saving = match asking.await {
-                Ok((name, content)) => {
-                    let folder = dirs::download_dir()
-                        .or_else(dirs::home_dir)
-                        .unwrap_or_default();
-                    let choosing = cx.update(|cx| cx.prompt_for_new_path(&folder, Some(&name)));
-                    match choosing.await {
-                        Ok(Ok(Some(path))) => {
-                            let to = path.clone();
-                            let writing =
-                                cx.background_spawn(async move { std::fs::write(to, content) });
-                            match writing.await {
-                                Ok(()) => Saving::Done(path),
-                                Err(_) => Saving::Failed(copy::NOT_WRITTEN),
-                            }
-                        }
-                        Ok(Err(_)) => Saving::Failed(copy::NO_PICKER),
-                        // Desistiu de escolher.
-                        Ok(Ok(None)) | Err(_) => Saving::Idle,
-                    }
-                }
+                Ok(file) => keep(file, cx).await,
                 Err(failure) => {
                     this.update(cx, |_, cx| signed_out(&failure, cx)).ok();
                     Saving::Failed(copy::NOT_READ)
@@ -79,7 +51,7 @@ impl EventEmitter<Event> for Export {}
 
 impl Panel for Export {
     fn load(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.saving, Saving::Running) {
+        if !self.saving.is_running() {
             self.saving = Saving::Idle;
         }
         let client = self.client.clone();
@@ -107,23 +79,11 @@ impl Render for Export {
                 self.titles
                     .map(|titles| status("in-library", copy::in_library(titles), cx)),
             )
-            .children(match &self.saving {
-                Saving::Done(path) => Some(
-                    status("exported", copy::saved(&path.display().to_string()), cx)
-                        .into_any_element(),
-                ),
-                Saving::Failed(why) => Some(
-                    div()
-                        .mt_2()
-                        .child(field_error("not-exported", *why, cx))
-                        .into_any_element(),
-                ),
-                Saving::Idle | Saving::Running => None,
-            });
+            .children(self.saving.told("exported", "not-exported", cx));
         let save = Button::new("export")
             .outline()
             .label(copy::SAVE)
-            .disabled(matches!(self.saving, Saving::Running))
+            .disabled(self.saving.is_running())
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         div()
             .child(header(Section::Export, copy::BODY, cx))

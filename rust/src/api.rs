@@ -11,6 +11,7 @@ pub use crate::{
             apply::Problem as ImportProblem,
             jobs::{Job as ImportJob, Mode as ImportMode},
         },
+        logs::{Filter as LogFilter, Line as LogLine, Page as LogPage, Usage as LogUsage},
         media_types::{ICONS, LocalizedName, MediaType, Names, Template},
         meta::Meta,
         notifications::{Audience, Notification, Page as Notifications, Unread},

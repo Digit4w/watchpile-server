@@ -5,6 +5,7 @@ use gpui_kit::base::Root;
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::*;
 use serde_json::json;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use watchpile_server::api::{Credentials, Kind, PileSort, Sort, Status};
@@ -3390,5 +3391,210 @@ fn decides_who_answers_for_a_type(cx: &mut TestAppContext) {
         assert!(window.try_find(("stop-using", 1usize)).is_none());
     });
     assert_eq!(novel().providers, ["anilist"]);
+    backend.close().unwrap();
+}
+
+/// Uma linha do log, como o servidor a escreve.
+fn logged(time: i64, level: i64, msg: &str, more: serde_json::Value) -> String {
+    let mut line = json!({ "level": level, "time": time, "pid": 1 });
+    let fields = line.as_object_mut().unwrap();
+    fields.extend(more.as_object().unwrap().clone());
+    fields.insert("msg".to_owned(), json!(msg));
+    format!("{line}\n")
+}
+
+fn write_log(dir: &TempDir, lines: impl IntoIterator<Item = String>) {
+    let file = dir.0.join("logs/watchpile.log");
+    let mut file = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+    let text: String = lines.into_iter().collect();
+    file.write_all(text.as_bytes()).unwrap();
+}
+
+/// O app aberto na seção do log.
+fn open_logs(backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
+    let window = open_app(size(px(1280.), px(800.)), backend, cx);
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Logs", cx));
+    window
+}
+
+/// O que diz a linha deste lugar, se ela está à vista.
+fn log_line(window: &Window, index: usize) -> Option<String> {
+    let line = window.try_find(("log-line", index))?;
+    Some(line.label()?.split_once(' ')?.1.to_owned())
+}
+
+#[gpui_kit::test]
+fn reads_the_log_of_the_server(cx: &mut TestAppContext) {
+    let dir = TempDir::new("logs");
+    let (backend, client) = signed_in(&dir, cx);
+    let window = open_logs(&backend, cx);
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "log-empty"), "Nothing logged yet");
+        assert!(window.try_find("log-count").is_none());
+        window.click("copy-log", cx);
+    });
+    assert!(cx.read_from_clipboard().is_none());
+
+    // O que chega aparece sozinho.
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let now = chrono::Utc::now().timestamp_millis();
+    let failure = json!({ "message": "no", "stack": "Error: no\n    at here" });
+    write_log(
+        &dir,
+        [
+            logged(
+                now - DAY,
+                30,
+                "Yesterday",
+                json!({ "req": { "path": "/api" } }),
+            ),
+            logged(now, 40, "Careful", json!({})),
+            logged(now + 1, 50, "Broken", json!({ "err": failure })),
+        ],
+    );
+    until(window, cx, |window| {
+        says(window, "log-count", "Showing the last 3 lines")
+    });
+    update(window, cx, |window, cx| {
+        let lines = [0, 1, 2].map(|index| log_line(window, index).unwrap());
+        assert_eq!(
+            lines,
+            [
+                "INFO Yesterday req.path=/api",
+                "WARN Careful",
+                "ERROR Broken"
+            ]
+        );
+        assert!(told(window, "log-files").ends_with("keeping up to 15 MB"));
+        assert!(window.try_find("load-older").is_none());
+        // Ontem e hoje têm cada um o seu dia em cima, e a de hoje que vem depois não.
+        let top = |index: usize| window.find(("log-line", index)).bounds();
+        assert!(top(1).top() > top(0).bottom());
+        assert_eq!(top(2).top(), top(1).bottom());
+        window.click(("log-details", 2_usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        let details = window.find(("log-details", 2_usize));
+        assert_eq!(details.expanded(), Some(true));
+        window.click("copy-log", cx);
+    });
+    let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+    assert!(copied.ends_with("ERROR Broken\n    Error: no\n    at here"));
+    assert_eq!(copied.lines().count(), 5);
+
+    // Um recorte é outra lista, e copiar leva o que se vê.
+    update(window, cx, |window, cx| window.click("log-errors", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "log-count"), "Showing the last 1 line");
+        assert_eq!(log_line(window, 0).unwrap(), "ERROR Broken");
+        window.click("copy-log", cx);
+    });
+    let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+    assert_eq!(copied.lines().count(), 3);
+
+    // Guardar leva tudo, com recorte ou sem.
+    update(window, cx, |window, cx| window.click("save-log", cx));
+    let target = dir.0.join("log.jsonl");
+    cx.simulate_new_path_selection(|_| Some(target.clone()));
+    cx.run_until_parked();
+    update(window, cx, |window, _| {
+        assert!(told(window, "log-saved").ends_with("log.jsonl"));
+    });
+    let saved = std::fs::read(&target).unwrap();
+    assert_eq!(saved, client.log_files().unwrap().1);
+    assert_eq!(String::from_utf8(saved).unwrap().lines().count(), 3);
+
+    // Quem sai e volta começa do fim, sem recorte.
+    update(window, cx, |window, cx| window.click("Storage", cx));
+    update(window, cx, |window, cx| window.click("Logs", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "log-count"), "Showing the last 3 lines");
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn says_when_nothing_went_wrong(cx: &mut TestAppContext) {
+    let dir = TempDir::new("clean-log");
+    let (backend, _) = signed_in(&dir, cx);
+    write_log(&dir, [logged(1_798_000_000_000, 30, "Fine", json!({}))]);
+    let window = open_logs(&backend, cx);
+    for (chip, title) in [
+        ("log-warnings", "No warnings or errors"),
+        ("log-errors", "No errors"),
+    ] {
+        update(window, cx, |window, cx| window.click(chip, cx));
+        update(window, cx, |window, _| {
+            assert_eq!(told(window, "log-empty"), title);
+        });
+    }
+    update(window, cx, |window, cx| window.click("log-show-all", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(log_line(window, 0).unwrap(), "INFO Fine");
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn the_log_moves_only_for_who_is_at_its_end(cx: &mut TestAppContext) {
+    let dir = TempDir::new("long-log");
+    let (backend, _) = signed_in(&dir, cx);
+    let start = chrono::Utc::now().timestamp_millis() - 10_000;
+    let line = |index: i64| logged(start + index, 30, &format!("Line {index}"), json!({}));
+    write_log(&dir, (0..1_200).map(line));
+    let window = open_logs(&backend, cx);
+    let at = |window: &Window, index: usize| {
+        let line = window.find(("log-line", index));
+        (log_line(window, index).unwrap(), line.bounds().top())
+    };
+
+    // No fim, a caixa acompanha.
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "log-count"), "Showing the last 1,000 lines");
+        assert_eq!(at(window, 999).0, "INFO Line 1199");
+    });
+    write_log(&dir, [line(1_200)]);
+    until(window, cx, |window| log_line(window, 1_000).is_some());
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("log-unseen").is_none());
+        let up = ScrollDelta::Pixels(point(px(0.), px(200.)));
+        window.scroll(("log-line", 1_000_usize), up, cx);
+    });
+
+    // Longe dele, o que se lê fica onde estava.
+    let mut before = None;
+    update(window, cx, |window, _| {
+        assert!(log_line(window, 1_000).is_none());
+        before = Some(at(window, 985));
+    });
+    write_log(&dir, [line(1_201), line(1_202)]);
+    until(window, cx, |window| {
+        says(window, "log-unseen", "2 new lines ↓")
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(Some(at(window, 985)), before);
+        window.click("load-older", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "log-count"), "Showing the last 1,203 lines");
+        assert!(window.try_find("load-older").is_none());
+        assert_eq!(Some(at(window, 1_185)), before);
+        window.click("log-unseen", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("log-unseen").is_none());
+        assert_eq!(at(window, 1_202).0, "INFO Line 1202");
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn a_big_log_downloads_whole(cx: &mut TestAppContext) {
+    let dir = TempDir::new("big-log");
+    let (backend, client) = signed_in(&dir, cx);
+    let big = "a".repeat(11 * 1024 * 1024);
+    write_log(&dir, [logged(1_798_000_000_000, 30, &big, json!({}))]);
+    assert!(client.log_files().unwrap().1.len() > big.len());
     backend.close().unwrap();
 }

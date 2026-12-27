@@ -4,9 +4,11 @@ mod about;
 mod account;
 mod export;
 mod import;
+mod logs;
 mod media_types;
 mod preferences;
 mod providers;
+mod saving;
 mod storage;
 
 use crate::assets::icon;
@@ -49,6 +51,7 @@ pub enum Section {
     MediaTypes,
     Providers,
     Storage,
+    Logs,
     About,
 }
 
@@ -59,7 +62,12 @@ const YOU: &[Section] = &[
     Section::Export,
 ];
 /// O que é do servidor, e só o admin vê.
-const INSTANCE: &[Section] = &[Section::MediaTypes, Section::Providers, Section::Storage];
+const INSTANCE: &[Section] = &[
+    Section::MediaTypes,
+    Section::Providers,
+    Section::Storage,
+    Section::Logs,
+];
 
 impl Section {
     fn icon(self) -> &'static str {
@@ -71,6 +79,7 @@ impl Section {
             Self::MediaTypes => "icons/shapes.svg",
             Self::Providers => "icons/share-2.svg",
             Self::Storage => "icons/hard-drive.svg",
+            Self::Logs => "icons/scroll-text.svg",
             Self::About => "icons/info.svg",
         }
     }
@@ -156,7 +165,16 @@ impl Settings {
         .detach();
     }
 
+    /// Saiu da frente. O log não espera ninguém: ele pergunta por linha nova enquanto
+    /// existe, e na volta começa do fim.
+    pub fn leave(&mut self) {
+        self.mounted.retain(|open| open.section != Section::Logs);
+    }
+
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        if section != self.section {
+            self.leave();
+        }
         let known = self.mounted.iter().position(|open| open.section == section);
         let at = known.unwrap_or_else(|| {
             let mounted = self.mount(section, window, cx);
@@ -236,6 +254,7 @@ impl Settings {
                 window,
                 cx,
             ),
+            Section::Logs => mounted(section, &cx.new(|_| logs::Logs::new(client)), window, cx),
             Section::About => mounted(section, &cx.new(|_| about::About::new(client)), window, cx),
         }
     }
@@ -302,8 +321,18 @@ impl Settings {
             .border_color(palette.line)
             .bg(palette.card)
             .child(exit)
-            .child(div().flex().flex_col().gap_6().children(groups))
-            .child(div().flex_1())
+            .child(
+                // Numa janela baixa as seções não cabem, e a saída e a última ficam.
+                div()
+                    .id("sections")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_6()
+                    .children(groups),
+            )
             .child(
                 div()
                     .pt_2()
@@ -346,6 +375,12 @@ impl Render for Settings {
             .iter()
             .find(|open| open.section == self.section)
             .map(|open| open.view.clone());
+        // A caixa do log ocupa a altura que sobra, e só ela rola.
+        let fills = self.section == Section::Logs;
+        let page = div()
+            .max_w(px(768.))
+            .when(fills, |this| this.flex_grow(1.).flex().flex_col())
+            .children(shown);
         div().size_full().flex().child(self.column(cx)).child(
             div()
                 .relative()
@@ -357,7 +392,12 @@ impl Render for Settings {
                         .size_full()
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
-                        .child(div().p_8().child(div().max_w(px(768.)).children(shown))),
+                        .child(
+                            div()
+                                .p_8()
+                                .when(fills, |this| this.min_h_full().flex().flex_col())
+                                .child(page),
+                        ),
                 )
                 .vertical_scrollbar(&self.scroll),
         )

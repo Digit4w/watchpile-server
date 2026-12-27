@@ -912,6 +912,7 @@ pub mod settings {
             Section::MediaTypes => "Media types",
             Section::Providers => "Providers",
             Section::Storage => "Storage",
+            Section::Logs => "Logs",
             Section::About => "About",
         }
     }
@@ -1179,8 +1180,6 @@ pub mod settings {
         pub const CSV_BODY: &str = "One row per title, with status, progress and the provider link. Piles, ratings and notes are not in it yet.";
         pub const SAVE: &str = "Save…";
         pub const NOT_READ: &str = "Couldn't read your library. Try again.";
-        pub const NOT_WRITTEN: &str = "Couldn't write the file there. Try another folder.";
-        pub const NO_PICKER: &str = "This system has no window to choose where to save.";
 
         pub fn in_library(count: usize) -> String {
             match count {
@@ -1188,6 +1187,11 @@ pub mod settings {
                 count => format!("{} in your library", titles(count as i64)),
             }
         }
+    }
+
+    pub mod saving {
+        pub const NOT_WRITTEN: &str = "Couldn't write the file there. Try another folder.";
+        pub const NO_PICKER: &str = "This system has no window to choose where to save.";
 
         pub fn saved(path: &str) -> String {
             format!("Saved to {path}")
@@ -1408,6 +1412,72 @@ pub mod settings {
 
         pub fn freed(bytes: i64) -> String {
             format!("{} freed.", size(bytes as u64))
+        }
+    }
+
+    pub mod logs {
+        use super::{counted, size};
+        use chrono::NaiveDate;
+        use watchpile_server::api::{LogFilter, LogUsage};
+
+        pub const BODY: &str = "What this server has been doing: failures from providers, imports and updates. Keys and passwords are removed before anything is written, so you can share this when asking for help.";
+        pub const FILE: &str = "Server log";
+        pub const FILE_BODY: &str =
+            "Copy takes the lines shown below. Save takes every file this server kept.";
+        pub const COPY: &str = "Copy";
+        pub const COPIED: &str = "Copied";
+        pub const SAVE: &str = "Save…";
+        pub const NOT_READ: &str = "Couldn't read the log. Try again.";
+        pub const SHOW: &str = "Show";
+        pub const OLDER: &str = "Load older";
+        pub const LOADING: &str = "Loading…";
+        pub const OLDER_FAILED: &str = "Couldn't load older lines.";
+        pub const SHOW_DETAILS: &str = "Show details";
+        pub const HIDE_DETAILS: &str = "Hide details";
+        pub const EMPTY: &str = "Nothing logged yet";
+        pub const EMPTY_BODY: &str = "Lines appear here as the server works.";
+        pub const CLEAN_BODY: &str = "Nothing went wrong in the lines this server kept.";
+        pub const SHOW_ALL: &str = "Show all";
+
+        pub fn filter(filter: LogFilter) -> &'static str {
+            match filter {
+                LogFilter::All => "All",
+                LogFilter::Warn => "Warnings",
+                LogFilter::Error => "Errors",
+            }
+        }
+
+        /// O vazio de quem escolheu um recorte.
+        pub fn clean(filter: LogFilter) -> &'static str {
+            match filter {
+                LogFilter::Error => "No errors",
+                _ => "No warnings or errors",
+            }
+        }
+
+        pub fn held(usage: &LogUsage) -> String {
+            if usage.files == 0 {
+                return "No log files yet".to_owned();
+            }
+            let files = counted(usage.files as i64, "file", "files");
+            let (taken, limit) = (size(usage.bytes), size(usage.limit_bytes));
+            format!("{files} · {taken}, keeping up to {limit}")
+        }
+
+        fn lines(count: usize) -> String {
+            counted(count as i64, "line", "lines")
+        }
+
+        pub fn showing(count: usize) -> String {
+            format!("Showing the last {}", lines(count))
+        }
+
+        pub fn unseen(count: usize) -> String {
+            format!("{} ↓", counted(count as i64, "new line", "new lines"))
+        }
+
+        pub fn day(day: NaiveDate) -> String {
+            day.format("%A, %B %-d").to_string()
         }
     }
 

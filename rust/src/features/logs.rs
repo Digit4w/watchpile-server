@@ -25,9 +25,10 @@ pub fn router() -> Router<App> {
         .route("/download", get(download))
 }
 
-#[derive(Deserialize, Default, Clone, Copy)]
+/// Cada recorte traz o próprio nível e os mais graves.
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum Filter {
+pub enum Filter {
     #[default]
     All,
     Warn,
@@ -35,6 +36,14 @@ enum Filter {
 }
 
 impl Filter {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Warn => "warn",
+            Self::Error => "error",
+        }
+    }
+
     fn min_level(self) -> i64 {
         match self {
             Self::All => 0,
@@ -52,36 +61,43 @@ struct PageQuery {
     after: Option<f64>,
 }
 
-#[derive(Serialize)]
-struct Line {
-    time: Value,
-    level: i64,
-    msg: String,
-    fields: Map<String, Value>,
-    err: Option<LineError>,
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Line {
+    pub time: Value,
+    pub level: i64,
+    pub msg: String,
+    pub fields: Map<String, Value>,
+    pub err: Option<LineError>,
 }
 
-#[derive(Serialize)]
-struct LineError {
-    r#type: Option<String>,
-    message: Option<String>,
-    stack: Option<String>,
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct LineError {
+    pub r#type: Option<String>,
+    pub message: Option<String>,
+    pub stack: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-struct Page {
-    lines: Vec<Line>,
-    has_older: bool,
-    usage: Usage,
+pub struct Page {
+    pub lines: Vec<Line>,
+    pub has_older: bool,
+    pub usage: Usage,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-struct Usage {
-    files: usize,
-    bytes: u64,
-    limit_bytes: u64,
+pub struct Usage {
+    pub files: usize,
+    pub bytes: u64,
+    pub limit_bytes: u64,
+}
+
+impl Line {
+    /// O instante, em milissegundos. É ele que diz de onde continuar a leitura.
+    pub fn at(&self) -> f64 {
+        self.time.as_f64().unwrap_or_default()
+    }
 }
 
 /// Linha que não é do nosso log não aparece. `log` raspa de novo na leitura: um
@@ -132,7 +148,7 @@ fn page(app: &App, query: &PageQuery) -> Result<(Vec<Line>, bool)> {
             continue;
         };
         for line in text.lines().rev().filter_map(|text| parse(&app.log, text)) {
-            let time = line.time.as_f64().unwrap_or_default();
+            let time = line.at();
             if query.after.is_some_and(|after| time <= after) {
                 break 'files;
             }
