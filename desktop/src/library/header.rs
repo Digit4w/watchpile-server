@@ -6,8 +6,11 @@ use super::{Library, PADDING};
 use crate::assets::icon;
 use crate::copy::{entry, library as copy, nav};
 use crate::prefs::ViewMode;
-use crate::theme::{ActivePalette as _, RADIUS_SM};
-use crate::widgets::{Pressable, hint, menu_row, menu_section, menu_separator, pressable};
+use crate::theme::ActivePalette as _;
+use crate::widgets::{
+    Pressable, chip, chip_tint, hint, menu_row, menu_section, menu_separator, pressable,
+};
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::popover::{Popover, PopoverState};
@@ -20,6 +23,8 @@ const CHIP_TEXT: Pixels = px(14.);
 /// Respiro e borda de um chip, e o que um ícone acrescenta a ele.
 const CHIP_FRAME: f32 = 26.;
 const CHIP_ICON: f32 = 14. + 6.;
+/// A largura do conteúdo a partir da qual o botão de acrescentar diz o que faz.
+const LABELS_ADD: f32 = 600.;
 
 const SORTS: [Sort; 4] = [Sort::Updated, Sort::Added, Sort::Title, Sort::Rating];
 
@@ -84,7 +89,17 @@ impl Library {
                                 .prefix(icon("icons/search.svg", 15., palette.faint)),
                         ),
                     )
-                    .child(self.menu(cx)),
+                    .child(self.menu(cx))
+                    .child(
+                        // Sem o rótulo, ele cabe na menor janela.
+                        Button::new("add-entry")
+                            .primary()
+                            .flex_none()
+                            .accessibility_label(copy::ADD)
+                            .icon(Icon::empty().path("icons/plus.svg"))
+                            .when(width >= LABELS_ADD, |this| this.label(copy::ADD))
+                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                    ),
             )
             .child(self.chips(width, window, cx))
     }
@@ -92,7 +107,7 @@ impl Library {
     /// Filtro ligado nunca some da fileira, caiba o resto ou não.
     fn chips(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
-        let offered: Vec<MediaType> = self.offered().cloned().collect();
+        let offered: Vec<MediaType> = self.offered(None).cloned().collect();
         let measure = |text: &str| {
             let run = window.text_style().to_run(text.len());
             let line =
@@ -117,8 +132,8 @@ impl Library {
             .map(|info| {
                 let on = self.filters.media_type.as_ref() == Some(&info.slug);
                 let id = SharedString::from(format!("chip-{}", info.slug));
-                let glyph = icon(type_icon(Some(&info)), 14., tint(on, cx));
-                chip(id, info.resolved.plural, on, cx)
+                let glyph = icon(type_icon(Some(&info)), 14., chip_tint(on, cx));
+                filter_chip(id, info.resolved.plural, on, cx)
                     .flex_row_reverse()
                     .child(glyph)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -133,7 +148,7 @@ impl Library {
             .gap(px(GAP))
             .when_some(status, |this, label| {
                 this.child(
-                    chip("chip-status", label, true, cx)
+                    filter_chip("chip-status", label, true, cx)
                         .aria_label(copy::CLEAR_STATUS)
                         .child(icon("icons/x.svg", 14., palette.surface))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -143,9 +158,11 @@ impl Library {
                 .child(div().h_6().w(px(1.)).flex_none().bg(palette.line))
             })
             .child(
-                chip("chip-all", copy::ALL, all, cx).on_click(cx.listener(|this, _, _, cx| {
-                    this.filter(cx, |filters| filters.media_type = None);
-                })),
+                filter_chip("chip-all", copy::ALL, all, cx).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.filter(cx, |filters| filters.media_type = None);
+                    },
+                )),
             )
             .children(types)
     }
@@ -192,30 +209,16 @@ impl Library {
     }
 }
 
-fn tint(on: bool, cx: &App) -> Hsla {
-    let palette = cx.palette();
-    if on { palette.surface } else { palette.muted }
-}
-
-fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool, cx: &App) -> Pressable {
-    let palette = cx.palette();
-    let label = label.into();
-    pressable(id, label.clone(), true, cx)
-        .aria_toggled(on.into())
+fn filter_chip(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Pressable {
+    chip(id, label, on, true, cx)
         .h_9()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_1p5()
         .px_3()
-        .rounded(RADIUS_SM)
-        .border_1()
-        .border_color(if on { palette.ink } else { palette.line })
         .text_size(CHIP_TEXT)
-        .text_color(tint(on, cx))
-        .when(on, |this| this.bg(palette.ink))
-        .when(!on, |this| this.hover(|style| style.bg(palette.raised)))
-        .child(label)
 }
 
 /// O conteúdo do menu, que é desenhado fora da tela a que pertence.
@@ -330,7 +333,7 @@ impl Menu {
                             .tooltip(hint(label))
                             .when(on, |this| this.bg(palette.ink))
                             .when(!on, |this| this.hover(|style| style.bg(palette.raised)))
-                            .child(icon(value.icon(), 16., tint(on, cx)))
+                            .child(icon(value.icon(), 16., chip_tint(on, cx)))
                             .on_click(self.choose(move |this, cx| this.set_view(value, cx)))
                     })),
             )
@@ -372,7 +375,7 @@ impl Menu {
         let current = library.filters.media_type.as_ref();
         let options = [(None, copy::ANY_TYPE.to_owned())].into_iter().chain(
             library
-                .offered()
+                .offered(None)
                 .map(|info| (Some(info.slug.clone()), info.resolved.plural.clone())),
         );
         // Tipos não têm teto, e o menu tem.

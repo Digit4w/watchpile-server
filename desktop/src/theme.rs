@@ -117,6 +117,8 @@ pub fn init(cx: &mut App) {
     colors.input = palette.line;
     colors.ring = palette.ink;
     tokens.radius.md = RADIUS_MD;
+    // A barra de título é a do sistema, fora da janela.
+    theme.sheet.margin_top = px(0.);
     theme.apply_semantic_tokens(&tokens);
 }
 

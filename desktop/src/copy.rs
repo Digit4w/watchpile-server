@@ -67,6 +67,7 @@ pub mod entry {
     pub const SAVE: &str = "Save";
 
     pub const MORE_ACTIONS: &str = "More actions";
+    pub const EDIT: &str = "Edit title";
     pub const REFRESH: &str = "Refresh data";
     pub const REFRESHING: &str = "Refreshing…";
     pub const REFRESH_UNAVAILABLE: &str = "No provider linked to refresh from";
@@ -92,6 +93,40 @@ pub mod entry {
     }
 }
 
+/// A folha de acrescentar e de editar uma obra.
+pub mod form {
+    pub struct Copy {
+        pub title: &'static str,
+        pub body: &'static str,
+        pub submit: &'static str,
+        pub failed: &'static str,
+    }
+
+    pub const ADD: Copy = Copy {
+        title: "Add a title",
+        body: "It goes into your library.",
+        submit: "Add to library",
+        failed: "Couldn't add it. Try again.",
+    };
+    pub const EDIT: Copy = Copy {
+        title: "Edit this title",
+        body: "Fix what you typed in. Status, score and piles stay where they are.",
+        submit: "Save changes",
+        failed: "Could not save the changes. Try again.",
+    };
+    pub const TITLE: &str = "Title";
+    pub const TITLE_PLACEHOLDER: &str = "Frieren: Beyond Journey's End";
+    pub const TOTAL_HINT: &str = "Leave it empty if it is still running.";
+
+    pub fn total(unit: Option<&str>) -> String {
+        unit.map_or("Total".to_owned(), |unit| format!("Total {unit}"))
+    }
+
+    pub fn type_locked(provider: &str) -> String {
+        format!("The type came from {provider} and cannot change while the link exists.")
+    }
+}
+
 pub mod library {
     use crate::prefs::ViewMode;
     use watchpile_server::api::Sort;
@@ -114,8 +149,10 @@ pub mod library {
     pub const COLUMN_RATING: &str = "RATING";
     pub const COLUMN_PROGRESS: &str = "PROGRESS";
 
+    pub const ADD: &str = "Add title";
+
     pub const EMPTY: &str = "Your library is empty";
-    pub const EMPTY_BODY: &str = "Everything you track lives here.";
+    pub const EMPTY_BODY: &str = "Everything you track lives here. Add the first one.";
     pub const NO_MATCH: &str = "No titles match";
     pub const NO_MATCH_BODY: &str =
         "Nothing in your library fits this filter. Try another type or status.";

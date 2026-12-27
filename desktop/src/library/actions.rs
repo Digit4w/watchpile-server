@@ -4,7 +4,7 @@ use super::Library;
 use super::entry::{EntryView, STATUSES};
 use crate::copy::{entry as copy, library};
 use crate::theme::ActivePalette as _;
-use crate::widgets::{Action, hint, menu_item, menu_separator, pressable};
+use crate::widgets::{Action, chip, hint, menu_item, menu_separator, pressable};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -67,7 +67,7 @@ impl Library {
         cx.notify();
     }
 
-    fn entry(&self, id: i64) -> Option<&Entry> {
+    pub fn entry(&self, id: i64) -> Option<&Entry> {
         self.entries.iter().flatten().find(|entry| entry.id == id)
     }
 
@@ -218,18 +218,9 @@ fn tracking(library: &Entity<Library>, id: i64, cx: &App) -> Option<impl IntoEle
                             .children(STATUSES.map(|status| {
                                 let (on, library) = (entry.status == status, library.clone());
                                 let label = copy::status(status);
-                                pressable(("set-status", status as usize), label, !busy, cx)
-                                    .aria_toggled(on.into())
+                                chip(("set-status", status as usize), label, on, !busy, cx)
                                     .px_2()
                                     .py_1()
-                                    .border_1()
-                                    .border_color(if on { palette.ink } else { palette.line })
-                                    .text_color(if on { palette.surface } else { palette.muted })
-                                    .when(on, |this| this.bg(palette.ink))
-                                    .when(!on && !busy, |this| {
-                                        this.hover(|style| style.bg(palette.raised))
-                                    })
-                                    .child(label)
                                     .when(!on && !busy, |this| {
                                         this.on_click(move |_, _, cx| {
                                             library.update(cx, |this, cx| {
@@ -260,8 +251,13 @@ fn menu(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<
     } else {
         copy::REFRESH
     };
-    let (refresh, remove) = (library.clone(), library.clone());
+    let [edit, refresh, remove] = [(); 3].map(|()| library.clone());
     div()
+        .child(
+            menu_item("edit", "icons/pencil.svg", copy::EDIT, Action::Ready, cx).on_click(
+                move |_, window, cx| edit.update(cx, |this, cx| this.edit(id, window, cx)),
+            ),
+        )
         .child(
             menu_item("refresh", "icons/refresh-cw.svg", label, action, cx)
                 .when(!linked, |this| {

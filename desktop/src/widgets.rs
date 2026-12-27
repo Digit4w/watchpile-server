@@ -41,6 +41,37 @@ fn ring(ink: Hsla) -> Vec<BoxShadow> {
     }]
 }
 
+pub fn chip_tint(on: bool, cx: &App) -> Hsla {
+    let palette = cx.palette();
+    if on { palette.surface } else { palette.muted }
+}
+
+/// Uma opção que se liga. O tamanho é de quem usa.
+pub fn chip(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    enabled: bool,
+    cx: &App,
+) -> Pressable {
+    let palette = cx.palette();
+    let label = label.into();
+    pressable(id, label.clone(), enabled, cx)
+        .aria_toggled(on.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .border_1()
+        .border_color(if on { palette.ink } else { palette.line })
+        .text_color(chip_tint(on, cx))
+        .when(on, |this| this.bg(palette.ink))
+        .when(!on && enabled, |this| {
+            this.hover(|style| style.bg(palette.raised))
+        })
+        .child(label)
+}
+
 pub fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text = text.into();
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)

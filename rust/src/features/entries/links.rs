@@ -3,7 +3,7 @@
 use anyhow::Result;
 use axum::{Json, extract::State, http::StatusCode};
 use rusqlite::{Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{Source, not_found, owner_of};
@@ -15,21 +15,21 @@ use crate::{
     session::User,
 };
 
-#[derive(Serialize)]
-struct Provider {
-    slug: String,
-    name: String,
+#[derive(Serialize, Deserialize)]
+pub struct Provider {
+    pub slug: String,
+    pub name: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Link {
-    provider: Provider,
-    external_id: String,
+    pub provider: Provider,
+    pub external_id: String,
     /// É deste que a obra fala agora.
-    effective: bool,
+    pub effective: bool,
     /// E foi a pessoa quem escolheu.
-    chosen: bool,
+    pub chosen: bool,
 }
 
 struct Owned {
