@@ -3,9 +3,9 @@ mod actions;
 pub mod carry;
 pub mod entry;
 pub mod fit;
-mod form;
+pub mod form;
 pub mod header;
-mod piles;
+pub mod piles;
 pub mod shelf;
 pub mod title;
 
@@ -175,9 +175,18 @@ impl Library {
     }
 
     fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.filters = Filters::default();
-        self.search
-            .update(cx, |search, cx| search.set_value("", window, cx));
+        self.look_for("", window, cx);
+    }
+
+    /// Procura isto na biblioteca inteira. Vazio, mostra ela toda.
+    pub fn look_for(&mut self, term: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.filters = Filters {
+            search: term.to_owned(),
+            ..Filters::default()
+        };
+        self.search.update(cx, |search, cx| {
+            search.set_value(term.to_owned(), window, cx)
+        });
         self.reload(Duration::ZERO, cx);
     }
 

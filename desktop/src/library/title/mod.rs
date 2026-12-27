@@ -19,6 +19,7 @@ use catalog::{Catalog, Mine};
 pub use found::Found;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
+pub use related::{CardLook, catalog_card};
 use sources::Sources;
 use std::time::Duration;
 use watchpile_server::api::{Entry, History, Link, MediaType, Relation, Status};

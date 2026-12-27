@@ -9,9 +9,11 @@ use crate::library::fit::Grid;
 use crate::page_rows::{measure, on_screen, visible};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::pressable;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 use watchpile_server::api::{Details, Relation};
 
 pub struct Related {
@@ -100,51 +102,89 @@ impl Catalog {
         small: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let palette = cx.palette();
-        let image = self.related_art.read(cx).image(key);
-        let year = title
-            .year
-            .map_or(YEAR_UNKNOWN.to_owned(), |y| y.to_string());
-        let initial = if small { 24. } else { 30. };
+        let year = title.year.map(|year| year.to_string());
+        let look = CardLook {
+            title: &title.title,
+            line: year.unwrap_or(YEAR_UNKNOWN.to_owned()),
+            image: self.related_art.read(cx).image(key),
+            at,
+            small,
+            taken: false,
+        };
         let target = title.clone();
-        let line = |text: String| div().truncate().child(text);
-        pressable(("related", key as usize), title.title.clone(), true, cx)
-            .role(Role::Link)
-            .group("related")
-            .relative()
-            .flex_none()
-            .w(at.width)
-            .h(at.height)
-            .rounded(RADIUS_MD)
-            .child(cover(&title.title, image, at, RADIUS_MD, initial, cx))
-            .child(
-                caption(small, cx)
-                    .child(
-                        line(title.title.clone())
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .font_weight(FontWeight::MEDIUM),
-                    )
-                    .child(
-                        line(year)
-                            .text_size(px(11.))
-                            .line_height(px(15.))
-                            .text_color(palette.faint),
-                    ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(RADIUS_MD)
-                    .group_hover("related", |style| {
-                        style.border_2().border_color(palette.ink)
-                    }),
-            )
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.emit(Event::Open(Box::new(target.clone())));
-            }))
+        let open = cx.listener(move |_, _, _, cx| {
+            cx.emit(Event::Open(Box::new(target.clone())));
+        });
+        catalog_card(("related", key as usize), look, open, cx)
     }
+}
+
+/// Uma obra do catálogo de um provedor.
+pub struct CardLook<'a> {
+    pub title: &'a str,
+    /// O que vai embaixo do título.
+    pub line: String,
+    pub image: Option<Arc<RenderImage>>,
+    pub at: Size<Pixels>,
+    pub small: bool,
+    /// Já é da pessoa: a capa se apaga, e o contorno do mouse também.
+    pub taken: bool,
+}
+
+/// O alvo cobre a carta em vez de ser ela: o anel do foco vai por dentro da peça, e a capa
+/// passaria por cima dele.
+pub fn catalog_card(
+    id: impl Into<ElementId>,
+    look: CardLook,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let palette = cx.palette();
+    let CardLook {
+        title, at, small, ..
+    } = look;
+    let initial = if small { 24. } else { 30. };
+    let art = cover(title, look.image, at, RADIUS_MD, initial, cx);
+    let line = |text: String| div().truncate().child(text);
+    let label = format!("{title}, {}", look.line);
+    let target = pressable(id, label, true, cx)
+        .role(Role::Link)
+        .absolute()
+        .inset_0()
+        .rounded(RADIUS_MD)
+        .group_hover("catalog-card", |style| {
+            if look.taken {
+                style.border_1().border_color(palette.line)
+            } else {
+                style.border_2().border_color(palette.ink)
+            }
+        })
+        .on_click(open);
+    div()
+        .group("catalog-card")
+        .relative()
+        .flex_none()
+        .w(at.width)
+        .h(at.height)
+        .rounded(RADIUS_MD)
+        .child(div().when(look.taken, |this| this.opacity(0.4)).child(art))
+        .child(
+            caption(small, cx)
+                .child(
+                    line(title.to_owned())
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(look.taken, |this| this.text_color(palette.muted)),
+                )
+                .child(
+                    line(look.line)
+                        .text_size(px(11.))
+                        .line_height(px(15.))
+                        .text_color(palette.faint),
+                ),
+        )
+        .child(target)
 }
 
 #[cfg(test)]

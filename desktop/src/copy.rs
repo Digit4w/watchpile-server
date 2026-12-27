@@ -18,6 +18,7 @@ pub mod nav {
     pub const HOME: &str = "Home";
     pub const LIBRARY: &str = "Library";
     pub const PILES: &str = "Piles";
+    pub const SEARCH: &str = "Search";
     pub const PINNED: &str = "PINNED";
 }
 
@@ -678,6 +679,66 @@ pub mod library {
             Sort::Title => "Title A–Z",
             Sort::Rating => "Rating",
         }
+    }
+}
+
+/// A busca no catálogo dos provedores.
+pub mod search {
+    pub use super::title::sources::{BROKEN, refusal};
+
+    pub const SCOPE: &str = "Media type to search";
+    pub const SOURCE: &str = "Source";
+    pub const NO_SOURCE: &str = "No source";
+    pub const OWNED: &str = "In your library";
+
+    pub const IDLE: &str = "Nothing searched yet";
+    pub const IDLE_LIBRARY: &str = "Looking for something you already track? Go to your library";
+    pub const NO_SOURCE_BODY: &str =
+        "Nothing is connected to search this type, so titles are added by typing them in.";
+    pub const ADD_BY_HAND: &str = "Add manually";
+    pub const ADD_IT_BY_HAND: &str = "Add it manually";
+    pub const SEARCH_LIBRARY: &str = "Search your library instead";
+
+    pub fn prompt(plural: &str, source: Option<&str>) -> String {
+        match source {
+            Some(source) => format!("Search {plural} on {source}"),
+            None => no_source_for(plural),
+        }
+    }
+
+    pub fn change_source(current: &str) -> String {
+        format!("Change source: {current}")
+    }
+
+    pub fn change_source_of(plural: &str) -> String {
+        format!("Change source for {plural}")
+    }
+
+    pub fn count(results: usize) -> String {
+        let word = if results == 1 { "result" } else { "results" };
+        format!("{results} {word}")
+    }
+
+    pub fn idle_body(plural: &str, source: &str) -> String {
+        format!("Type a name above. {plural} are searched on {source}.")
+    }
+
+    pub fn no_source_for(plural: &str) -> String {
+        format!("No source for {plural}")
+    }
+
+    pub fn no_results(term: &str) -> String {
+        format!("No results for “{term}”")
+    }
+
+    pub fn no_results_body(source: &str, plural: &str) -> String {
+        format!(
+            "{source} has nothing under that name for {plural}. Check the spelling, or try another type."
+        )
+    }
+
+    pub fn said_by(provider: &str) -> String {
+        format!("— {provider}")
     }
 }
 

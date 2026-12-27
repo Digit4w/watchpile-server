@@ -514,7 +514,13 @@ pub fn alert(id: &'static str, text: &'static str, cx: &App) -> impl IntoElement
 }
 
 /// O quadro de uma tela sem o que listar: vazia, nada casa, erro.
-pub fn notice(title: &'static str, body: &'static str, outline: Hsla, cx: &App) -> Div {
+pub fn notice(
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+    outline: Hsla,
+    cx: &App,
+) -> Div {
+    let title = title.into();
     div()
         .flex()
         .flex_col()
@@ -527,9 +533,14 @@ pub fn notice(title: &'static str, body: &'static str, outline: Hsla, cx: &App) 
         .border_color(outline)
         .child(
             div()
+                .id("notice")
+                .role(Role::Status)
+                .aria_label(title.clone())
+                .text_center()
                 .text_size(px(16.))
                 .font_weight(FontWeight::MEDIUM)
-                .child(title),
+                .child(title)
+                .test_support(),
         )
         .child(
             div()
@@ -537,7 +548,7 @@ pub fn notice(title: &'static str, body: &'static str, outline: Hsla, cx: &App) 
                 .text_center()
                 .text_size(px(14.))
                 .text_color(cx.palette().muted)
-                .child(body),
+                .child(body.into()),
         )
 }
 
