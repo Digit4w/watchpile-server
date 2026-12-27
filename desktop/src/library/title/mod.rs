@@ -3,7 +3,7 @@
 mod catalog;
 pub mod found;
 mod link;
-mod parts;
+pub mod parts;
 mod related;
 mod sources;
 mod units;
@@ -671,7 +671,7 @@ impl Title {
 
     fn pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
         match pick {
-            Pick::Open | Pick::Reorder => {}
+            Pick::Open | Pick::Reorder | Pick::Leave => {}
             Pick::Edit => {
                 self.show(None, window, cx);
                 let subject = Subject::existing(&self.entry);

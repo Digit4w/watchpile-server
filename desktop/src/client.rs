@@ -342,6 +342,15 @@ impl Client {
         read(self.fetch("/api/piles", query)?)
     }
 
+    pub fn pile(&self, id: i64) -> Result<PileWithDetails> {
+        self.get(&format!("/api/piles/{id}"))
+    }
+
+    /// Na ordem em que a pessoa as pôs.
+    pub fn pile_entries(&self, id: i64) -> Result<Vec<Entry>> {
+        self.get(&format!("/api/piles/{id}/entries"))
+    }
+
     pub fn edit_pile(&self, id: i64, changes: Value) -> Result<PileWithDetails> {
         read(self.patch(&format!("/api/piles/{id}"), changes)?)
     }

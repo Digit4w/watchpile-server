@@ -5,6 +5,7 @@ use crate::copy::{account, app, nav};
 use crate::home::{self, Home};
 use crate::library::title::{self, Found, Title, found};
 use crate::library::{self, Library};
+use crate::piles::page::{self, PilePage};
 use crate::piles::{self, Piles};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::pressable;
@@ -13,7 +14,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use watchpile_server::api::{Entry, MediaType, Relation, User};
+use watchpile_server::api::{Entry, MediaType, PileWithDetails, Relation, User};
 
 pub const SIDEBAR: Pixels = px(240.);
 
@@ -26,7 +27,7 @@ pub struct Shell {
     home: Entity<Home>,
     library: Entity<Library>,
     piles: Entity<Piles>,
-    /// As obras abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
+    /// As telas abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
@@ -42,6 +43,7 @@ enum Place {
 }
 
 enum Page {
+    Pile(Entity<PilePage>),
     Title(Entity<Title>),
     Found(Entity<Found>),
 }
@@ -49,6 +51,7 @@ enum Page {
 impl Page {
     fn rest(&self, cx: &mut App) {
         match self {
+            Self::Pile(pile) => pile.update(cx, |pile, cx| pile.rest(cx)),
             Self::Title(title) => title.update(cx, |title, cx| title.rest(cx)),
             Self::Found(found) => found.update(cx, |found, cx| found.rest(cx)),
         }
@@ -56,6 +59,7 @@ impl Page {
 
     fn resume(&self, window: &mut Window, cx: &mut App) {
         match self {
+            Self::Pile(pile) => pile.update(cx, |pile, cx| pile.resume(cx)),
             Self::Title(title) => title.update(cx, |title, cx| title.resume(window, cx)),
             Self::Found(found) => found.update(cx, |found, cx| found.resume(cx)),
         }
@@ -69,7 +73,11 @@ impl Shell {
         let library = cx.new(|cx| Library::new(client.clone(), window, cx));
         let home = cx.new(|_| Home::new(client.clone()));
         let piles = cx.new(|cx| Piles::new(client.clone(), window, cx));
-        let from_piles = cx.subscribe(&piles, |_, _, _: &piles::SignedOut, cx| cx.emit(LoggedOut));
+        let from_piles =
+            cx.subscribe_in(&piles, window, |this, _, event, window, cx| match event {
+                piles::Event::SignedOut => cx.emit(LoggedOut),
+                piles::Event::Open(pile) => this.open_pile(pile.as_ref().clone(), window, cx),
+            });
         let from_home = cx.subscribe_in(&home, window, |this, _, event, window, cx| {
             this.library.update(cx, |library, cx| match event {
                 home::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
@@ -106,6 +114,29 @@ impl Shell {
             types: Vec::new(),
             _places: [from_home, from_library, from_piles],
         }
+    }
+
+    fn open_pile(&mut self, pile: PileWithDetails, window: &mut Window, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        let page = cx.new(|cx| PilePage::new(client, pile, window, cx));
+        let listening = cx.subscribe_in(&page, window, |this, _, event, window, cx| {
+            this.library.update(cx, |library, cx| match event {
+                page::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
+                page::Event::Cover(id) => library.forget_cover(*id, cx),
+                page::Event::Removed(id) => library.forget(*id, cx),
+                _ => {}
+            });
+            match event {
+                page::Event::SignedOut => cx.emit(LoggedOut),
+                page::Event::Closed => this.back(window, cx),
+                page::Event::Open(entry, types) => {
+                    this.types = types.clone();
+                    this.visit(entry.as_ref().clone(), window, cx);
+                }
+                _ => {}
+            }
+        });
+        self.push(Page::Pile(page), listening, cx);
     }
 
     fn visit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -206,7 +237,7 @@ impl Shell {
         self.pages.drain(..covered);
         match self.pages.first() {
             Some((Page::Title(title), _)) => title.update(cx, |title, cx| title.leave(cx)),
-            Some((Page::Found(_), _)) => self.close(cx),
+            Some((Page::Pile(_) | Page::Found(_), _)) => self.close(cx),
             None => self.settle(cx),
         }
         cx.notify();
@@ -374,6 +405,7 @@ impl Render for Shell {
                     .flex_1()
                     .min_w_0()
                     .map(|this| match self.pages.last() {
+                        Some((Page::Pile(pile), _)) => this.child(pile.clone()),
                         Some((Page::Title(title), _)) => this.child(title.clone()),
                         Some((Page::Found(found), _)) => this.child(found.clone()),
                         None => match self.place {

@@ -4,7 +4,7 @@ pub mod carry;
 pub mod entry;
 pub mod fit;
 mod form;
-mod header;
+pub mod header;
 mod piles;
 pub mod shelf;
 pub mod title;
@@ -32,7 +32,7 @@ use watchpile_server::api::{Entry, MediaType, Sort};
 
 const PADDING: f32 = 32.;
 /// A capa de uma linha da lista.
-const ROW_COVER: Size<Pixels> = size(px(36.), px(54.));
+pub const ROW_COVER: Size<Pixels> = size(px(36.), px(54.));
 
 /// O que quem mostra as telas precisa saber.
 pub enum Event {
@@ -62,6 +62,25 @@ pub struct Library {
 
 impl EventEmitter<Event> for Library {}
 
+/// As cartas que ainda não chegaram.
+pub fn skeleton(width: f32) -> Div {
+    const GHOSTS: [f32; 12] = [1., 1., 0.9, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.15];
+    let grid = Grid::new(width, false);
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(grid.gap))
+        .children(GHOSTS.map(|opacity| {
+            div().w(px(grid.slot)).flex().justify_center().child(
+                Skeleton::new()
+                    .w(grid.card.width)
+                    .h(grid.card.height)
+                    .rounded(RADIUS_MD)
+                    .opacity(opacity),
+            )
+        }))
+}
+
 impl Library {
     pub fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(copy::SEARCH));
@@ -82,6 +101,7 @@ impl Library {
                 shelf::Event::Removed(_) => this.count_one_less(cx),
                 shelf::Event::Stale => this.reload(Duration::ZERO, cx),
                 shelf::Event::Changed { .. }
+                | shelf::Event::Left(_)
                 | shelf::Event::Cover(_)
                 | shelf::Event::Piled
                 | shelf::Event::Placed { .. } => {}
@@ -247,25 +267,6 @@ impl Library {
         })
     }
 
-    fn skeleton(window: &Window) -> impl IntoElement {
-        const GHOSTS: [f32; 12] = [1., 1., 0.9, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.15];
-        let grid = Grid::new(Self::width(window), false);
-        div()
-            .flex()
-            .flex_wrap()
-            .px(px(PADDING))
-            .gap(px(grid.gap))
-            .children(GHOSTS.map(|opacity| {
-                div().w(px(grid.slot)).flex().justify_center().child(
-                    Skeleton::new()
-                        .w(grid.card.width)
-                        .h(grid.card.height)
-                        .rounded(RADIUS_MD)
-                        .opacity(opacity),
-                )
-            }))
-    }
-
     /// A tela sem o que listar. Biblioteca vazia vence "nada casa": sem obra
     /// nenhuma, todo filtro devolve zero.
     fn nothing(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -316,7 +317,9 @@ impl Render for Library {
                     .flex()
                     .flex_col()
                     .pt_4()
-                    .when(self.skeleton, |this| this.child(Self::skeleton(window)))
+                    .when(self.skeleton, |this| {
+                        this.child(skeleton(Self::width(window)).px(px(PADDING)))
+                    })
                     .when(
                         self.failed || self.shelf.read(cx).entries.is_some() && !listing,
                         |this| this.child(self.nothing(cx)),

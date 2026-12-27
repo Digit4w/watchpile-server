@@ -5,14 +5,12 @@ use super::parts::{narrow, section};
 use crate::assets::icon;
 use crate::copy::title::units as copy;
 use crate::library::entry::cover;
+use crate::page_rows::{measure, on_screen, visible};
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
 use crate::widgets::pressable;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::cell::Cell;
-use std::ops::Range;
-use std::rc::Rc;
 use watchpile_server::api::{Group, Unit};
 
 const GROUP: Size<Pixels> = size(px(112.5), px(150.));
@@ -46,15 +44,6 @@ fn offset(groups: &[Group], number: i64) -> Option<i64> {
 pub fn first(groups: &[Group]) -> Option<i64> {
     let main = groups.iter().map(|group| group.number).filter(|n| *n >= 1);
     main.min().or(groups.first().map(|group| group.number))
-}
-
-/// As linhas que aparecem. A lista rola com a página, e uma temporada de mil
-/// episódios não pode desenhar e baixar todos.
-pub(super) fn visible(top: Pixels, view: Range<Pixels>, row: Pixels, count: usize) -> Range<usize> {
-    let row = f32::from(row);
-    let above = (f32::from(view.start - top) / row).floor().max(0.) as usize;
-    let below = (f32::from(view.end - top) / row).ceil().max(0.) as usize;
-    above.min(count)..below.min(count)
 }
 
 impl Catalog {
@@ -237,7 +226,7 @@ impl Catalog {
             Units::Ready(units) => {
                 let shown = visible(
                     self.units_top.get(),
-                    self.on_screen(window),
+                    on_screen(&self.scroll, window),
                     row,
                     units.len(),
                 );
@@ -263,38 +252,11 @@ impl Catalog {
                         .mx(px(-8.))
                         .max_w(px(896.))
                         .h(row * units.len() as f32)
-                        .child(self.measure(&self.units_top, cx))
+                        .child(measure(&self.units_top, &self.scroll, cx.entity_id()))
                         .children(rows),
                 )
             }
         })
-    }
-
-    /// O pedaço da página que está na janela.
-    pub(super) fn on_screen(&self, window: &Window) -> Range<Pixels> {
-        let start = -self.scroll.offset().y;
-        start..start + window.viewport_size().height
-    }
-
-    /// Guarda a que altura da página uma lista começa, para saber o que aparece dela.
-    pub(super) fn measure(
-        &self,
-        top: &Rc<Cell<Pixels>>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let (top, scroll) = (top.clone(), self.scroll.clone());
-        let catalog = cx.entity_id();
-        canvas(
-            move |bounds, window, _| {
-                let now = bounds.top() - scroll.bounds().top() - scroll.offset().y;
-                if (top.replace(now) - now).abs() > px(1.) {
-                    window.on_next_frame(move |_, cx| cx.notify(catalog));
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full()
     }
 
     fn unit(
@@ -394,9 +356,8 @@ impl Catalog {
 
 #[cfg(test)]
 mod tests {
-    use super::{first, offset, visible};
+    use super::{first, offset};
     use core::prelude::v1::test;
-    use gpui_kit::px;
     use watchpile_server::api::Group;
 
     fn groups(list: &[(i64, Option<i64>)]) -> Vec<Group> {
@@ -425,15 +386,5 @@ mod tests {
         assert_eq!(first(&groups(&[(3, None), (0, None), (1, None)])), Some(1));
         assert_eq!(first(&groups(&[(0, None)])), Some(0));
         assert_eq!(first(&[]), None);
-    }
-
-    #[test]
-    fn draws_only_the_rows_on_screen() {
-        let shown = |top, start| visible(px(top), px(start)..px(start + 800.), px(100.), 1000);
-        assert_eq!(shown(600., 0.), 0..2);
-        assert_eq!(shown(600., 1050.), 4..13);
-        // A lista ainda não chegou à tela, ou já passou.
-        assert_eq!(shown(2000., 0.), 0..0);
-        assert_eq!(shown(0., 200_000.), 1000..1000);
     }
 }

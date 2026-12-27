@@ -59,6 +59,8 @@ pub enum Event {
     /// A capa desta obra mudou.
     Cover(i64),
     Removed(i64),
+    /// A obra saiu da pilha que está na tela.
+    Left(i64),
     /// A obra ficou logo depois desta, ou no começo.
     Placed {
         id: i64,
@@ -80,6 +82,8 @@ pub struct Shelf {
     pub refreshing: HashSet<i64>,
     pub open: Option<Open>,
     pub order: Order,
+    /// A pilha de onde estas obras vêm, e da qual uma delas pode sair.
+    pub pile: Option<i64>,
     _covers: Subscription,
 }
 
@@ -98,6 +102,7 @@ impl Shelf {
             refreshing: HashSet::new(),
             open: None,
             order: Order::default(),
+            pile: None,
         }
     }
 
@@ -211,22 +216,42 @@ impl Shelf {
         cx.notify();
     }
 
-    /// Tira a obra da lista sem pedir a lista de novo: o resto não se mexe.
+    /// Apaga a obra.
     pub fn remove(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.take_out(id, Event::Removed(id), cx, move |client| client.remove(id));
+    }
+
+    /// Tira a obra da pilha que está na tela. Ela fica na biblioteca.
+    pub fn leave(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Some(pile) = self.pile {
+            self.take_out(id, Event::Left(id), cx, move |client| {
+                client.set_in_pile(id, pile, false)
+            });
+        }
+    }
+
+    /// Tira a obra da lista sem pedir a lista de novo: o resto não se mexe.
+    fn take_out(
+        &mut self,
+        id: i64,
+        done: Event,
+        cx: &mut Context<Self>,
+        write: impl FnOnce(Client) -> Result<()> + Send + 'static,
+    ) {
         if !self.saving.insert(id) {
             return;
         }
         let client = self.client.clone();
-        let removing = cx.background_spawn(async move { client.remove(id) });
+        let writing = cx.background_spawn(async move { write(client) });
         cx.spawn(async move |this, cx| {
-            let removed = removing.await;
+            let written = writing.await;
             this.update(cx, |this, cx| {
                 this.saving.remove(&id);
-                if removed.is_err() {
+                if written.is_err() {
                     return cx.emit(Event::Stale);
                 }
                 this.forget(id, cx);
-                cx.emit(Event::Removed(id));
+                cx.emit(done);
             })
             .ok();
         })
@@ -246,6 +271,12 @@ impl Shelf {
     /// Solta as capas: nenhuma obra está à vista.
     pub fn rest(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.hold(0..0, None, window, cx);
+    }
+
+    /// O mesmo, para quem sai da frente fora de um desenho.
+    pub fn release(&mut self, cx: &mut Context<Self>) {
+        self.close_panel(cx);
+        self.covers.update(cx, |covers, cx| covers.release(cx));
     }
 
     /// Passa a segurar as capas destas obras, e só delas. Sem tamanho, nenhuma.

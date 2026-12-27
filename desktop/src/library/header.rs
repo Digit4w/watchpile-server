@@ -8,8 +8,8 @@ use crate::copy::{entry, library as copy, nav};
 use crate::prefs::ViewMode;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{
-    LABELS_MAIN, Pressable, chip, chip_tint, menu_back, menu_row, menu_section, menu_separator,
-    pressable, sort_and_view, top, view_modes,
+    LABELS_MAIN, Pressable, chip, chip_tint, choose, menu_axis, menu_back, menu_row, menu_section,
+    menu_separator, sort_and_view, top, view_modes,
 };
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -157,7 +157,7 @@ impl Library {
     }
 }
 
-fn filter_chip(
+pub fn filter_chip(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     on: bool,
@@ -181,11 +181,7 @@ impl Menu {
         &self,
         apply: impl Fn(&mut Library, &mut Context<Library>) + 'static,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let (library, popover) = (self.library.clone(), self.popover.clone());
-        move |_, window, cx| {
-            popover.update(cx, |popover, cx| popover.dismiss(window, cx));
-            library.update(cx, |this, cx| apply(this, cx));
-        }
+        choose(&self.library, &self.popover, apply)
     }
 
     fn show(&self, axis: Option<Axis>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -196,40 +192,6 @@ impl Menu {
                 cx.notify();
             });
         }
-    }
-
-    /// Um recorte e o valor que ele tem, que abre a sua lista no lugar.
-    fn axis(
-        &self,
-        id: &'static str,
-        label: &'static str,
-        value: String,
-        axis: Axis,
-        cx: &App,
-    ) -> impl IntoElement {
-        let palette = cx.palette();
-        pressable(id, format!("{label}: {value}"), true, cx)
-            .w_full()
-            .h_9()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .text_size(px(14.))
-            .hover(|style| style.bg(palette.raised))
-            .child(div().flex_none().child(label))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_right()
-                    .text_size(px(12.))
-                    .text_color(palette.faint)
-                    .child(value),
-            )
-            .child(icon("icons/chevron-right.svg", 12., palette.muted))
-            .on_click(self.show(Some(axis)))
     }
 
     fn root(&self, cx: &App) -> impl IntoElement {
@@ -249,14 +211,14 @@ impl Menu {
                 .map_or_else(|| slug.clone(), |info| info.resolved.plural.clone()),
         };
         div()
-            .child(self.axis("axis-status", copy::STATUS, status.into(), Axis::Status, cx))
-            .child(self.axis(
-                "axis-type",
-                copy::MEDIA_TYPE,
-                media_type,
-                Axis::MediaType,
-                cx,
-            ))
+            .child(
+                menu_axis("axis-status", copy::STATUS, status, cx)
+                    .on_click(self.show(Some(Axis::Status))),
+            )
+            .child(
+                menu_axis("axis-type", copy::MEDIA_TYPE, media_type, cx)
+                    .on_click(self.show(Some(Axis::MediaType))),
+            )
             .child(menu_separator(cx))
             .child(menu_section(copy::SORT_BY, cx))
             .children(SORTS.map(|value| {

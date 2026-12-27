@@ -742,6 +742,173 @@ fn edits_a_pile_and_frames_its_cover(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn opens_a_pile_and_works_on_what_is_in_it(cx: &mut TestAppContext) {
+    let dir = TempDir::new("pile-page");
+    let (backend, client) = signed_in(&dir, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let pile = client.create_pile("Conforto").unwrap().id;
+    let changes = json!({ "removeWhenCompleted": true });
+    client.edit_pile(pile, changes).unwrap();
+    let monster = add(&client, "manga", "Monster", None);
+    let akira = add(&client, "movie", "Akira", None);
+    let berserk = add(&client, "manga", "Berserk", None);
+    let outside = add(&client, "anime", "Frieren", Some(28));
+    for id in [monster, akira, berserk] {
+        client.set_in_pile(id as i64, pile, true).unwrap();
+    }
+    let shown = |window: &Window| {
+        let mut shown = [monster, akira, berserk, outside].to_vec();
+        shown.retain(|id| window.try_find(("entry", *id)).is_some());
+        shown.sort_by_key(|id| {
+            let at = window.find(("entry", *id)).bounds().origin;
+            (at.y, at.x)
+        });
+        shown
+    };
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-piles", cx));
+    update(window, cx, |window, cx| {
+        window.click(("open-pile", pile as usize), cx);
+    });
+
+    // A ordem que a pessoa deu, até ela pedir outra.
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("pile-title").label(), Some("Conforto"));
+        assert_eq!(count(window), "3 titles");
+        assert_eq!(shown(window), [monster, akira, berserk]);
+        window.click("pile-menu", cx);
+    });
+    update(window, cx, |window, cx| window.click("Title", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(shown(window), [akira, berserk, monster]);
+        window.click("pile-menu", cx);
+    });
+    update(window, cx, |window, cx| window.click("Compact list", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(shown(window), [akira, berserk, monster]);
+        let row = window.find(("entry", akira)).bounds();
+        assert_eq!(row.size.height, px(36.));
+        window.click("pile-menu", cx);
+    });
+    // O filtro se escolhe no menu, e se desfaz na tela.
+    update(window, cx, |window, cx| window.click("axis-type", cx));
+    update(window, cx, |window, cx| window.click("type-manga", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(shown(window), [berserk, monster]);
+        window.click("search", cx);
+        window.input("MONS", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(shown(window), [monster]);
+        window.click("chip-type", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("chip-type").is_none());
+        window.click("search", cx);
+        window.input("zzz", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(shown(window), [0_usize; 0]);
+        window.click("clear-filters", cx);
+    });
+
+    // Sair da pilha não é sair da biblioteca.
+    update(window, cx, |window, cx| {
+        assert_eq!(shown(window), [akira, berserk, monster]);
+        window.click(("actions", berserk), cx);
+    });
+    update(window, cx, |window, cx| window.click("leave-pile", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 titles");
+        assert_eq!(shown(window), [akira, monster]);
+        window.click(("open", akira), cx);
+    });
+    let library = client.entries(&Filters::default(), Sort::Title).unwrap();
+    assert_eq!(library.len(), 4);
+    // Terminada na tela dela, a obra já não está na pilha quando se volta.
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("title-name").label(), Some("Akira"));
+        client.set_status(akira as i64, Status::Completed).unwrap();
+        window.click("back", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 title");
+        assert_eq!(shown(window), [monster]);
+        window.click("pile-menu", cx);
+    });
+    // E terminada aqui, sai daqui mesmo.
+    update(window, cx, |window, cx| window.click("Grid", cx));
+    client.set_in_pile(outside as i64, pile, true).unwrap();
+    client.edit(outside as i64, json!({ "total": 1 })).unwrap();
+    update(window, cx, |window, cx| window.click("back", cx));
+    update(window, cx, |window, cx| {
+        window.click(("open-pile", pile as usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(shown(window), [monster, outside]);
+        window.click(("status", outside), cx);
+    });
+    update(window, cx, |window, cx| window.click("Completed", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "1 title");
+        assert_eq!(shown(window), [monster]);
+        window.click("edit", cx);
+    });
+    update(window, cx, |window, cx| {
+        window.press("secondary-a", cx);
+        window.input("Zebra", cx);
+        window.click("save-pile", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("pile-title").label(), Some("Zebra"));
+        window.click("pile-actions", cx);
+    });
+    update(window, cx, |window, cx| window.click("delete-pile", cx));
+    assert_eq!(client.piles().unwrap().len(), 1);
+    update(window, cx, |window, cx| window.click("confirm-remove", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find("pile-title").is_none());
+        assert_eq!(count(window), "0 piles");
+    });
+    assert!(client.piles().unwrap().is_empty());
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn says_when_a_pile_is_empty_or_gone(cx: &mut TestAppContext) {
+    let dir = TempDir::new("pile-gone");
+    let (backend, client) = signed_in(&dir, cx);
+    let empty = client.create_pile("Vazia").unwrap().id;
+    let gone = client.create_pile("Apagada").unwrap().id;
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-piles", cx));
+    update(window, cx, |window, cx| {
+        window.click(("open-pile", empty as usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "No titles");
+        assert!(window.try_find("clear-filters").is_none());
+        window.click("search", cx);
+        window.input("x", cx);
+    });
+    // Sem obra nenhuma, limpar a busca não mostraria nada.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("clear-filters").is_none());
+        window.click("back", cx);
+    });
+    update(window, cx, |window, cx| {
+        client.remove_pile(gone).unwrap();
+        window.click(("open-pile", gone as usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("pile-title").is_none());
+        window.click("to-piles", cx);
+    });
+    update(window, cx, |window, _| assert_eq!(count(window), "1 pile"));
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
 fn a_new_title_goes_straight_into_its_piles(cx: &mut TestAppContext) {
     let dir = TempDir::new("form-piles");
     let (backend, client) = signed_in(&dir, cx);

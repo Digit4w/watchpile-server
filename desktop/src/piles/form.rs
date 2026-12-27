@@ -1,5 +1,4 @@
 //! A folha de editar uma pilha: o nome, a descrição, a capa, e o que ela faz sozinha.
-use super::Piles;
 use super::cover::{Framing, PREVIEW, Picture, Unusable, crop};
 use super::tile::{art, cover_of};
 use crate::art::Covers;
@@ -460,31 +459,27 @@ impl Render for PileForm {
     }
 }
 
-impl Piles {
-    pub fn edit(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let mut piles = self.piles.iter().flatten();
-        let Some(pile) = piles.find(|pile| pile.pile.id == id).cloned() else {
-            return;
-        };
-        self.menu = None;
-        let client = self.client.clone();
-        let form = cx.new(|cx| PileForm::new(client, pile, window, cx));
-        cx.subscribe(&form, |this, _, Saved(pile), cx| {
-            this.keep(pile.clone(), cx);
-        })
+/// Abre a folha, e entrega a pilha a cada vez que o servidor a muda.
+pub fn open(
+    client: Client,
+    pile: PileWithDetails,
+    saved: impl Fn(PileWithDetails, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let form = cx.new(|cx| PileForm::new(client, pile, window, cx));
+    cx.subscribe(&form, move |_, Saved(pile), cx| saved(pile.clone(), cx))
         .detach();
-        let name = form.read(cx).name.clone();
-        window.open_sheet(cx, move |sheet, _, cx| {
-            let footer = form.update(cx, |form, cx| form.footer(cx));
-            sheet
-                .size(WIDTH)
-                .resizable(false)
-                .bg(cx.palette().card)
-                .title(copy::EDIT)
-                .child(form.clone())
-                .footer(footer)
-        });
-        name.update(cx, |input, cx| input.focus(window, cx));
-        cx.notify();
-    }
+    let name = form.read(cx).name.clone();
+    window.open_sheet(cx, move |sheet, _, cx| {
+        let footer = form.update(cx, |form, cx| form.footer(cx));
+        sheet
+            .size(WIDTH)
+            .resizable(false)
+            .bg(cx.palette().card)
+            .title(copy::EDIT)
+            .child(form.clone())
+            .footer(footer)
+    });
+    name.update(cx, |input, cx| input.focus(window, cx));
 }

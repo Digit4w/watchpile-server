@@ -38,6 +38,8 @@ const SHOWS_ADDED: Pixels = px(1024.);
 const SHOWS_RATING: Pixels = px(900.);
 /// O mesmo num widget estreito.
 const SHOWS_PROGRESS: Pixels = px(300.);
+/// Abaixo desta largura o contador de uma carta se aperta.
+const TIGHT: Pixels = px(130.);
 
 pub fn type_icon(info: Option<&MediaType>) -> String {
     format!("icons/{}.svg", info.map_or("shapes", |info| &info.icon))
@@ -103,11 +105,12 @@ impl EntryView<'_> {
             })
     }
 
-    fn counter(&self, size: f32, color: Hsla, cx: &mut Context<Shelf>) -> impl IntoElement {
+    fn counter(&self, size: f32, color: Hsla, tight: bool, cx: &mut Context<Shelf>) -> Div {
         let entry = self.entry;
         let total = entry
             .total
             .map_or("?".to_owned(), |total| total.to_string());
+        let slash = if tight { "/" } else { " / " };
         div()
             .h_7()
             .flex()
@@ -122,7 +125,7 @@ impl EntryView<'_> {
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_size(px(size))
                     .text_color(color)
-                    .child(format!("{} / {total}", entry.progress)),
+                    .child(format!("{}{slash}{total}", entry.progress)),
             )
             .child(self.step(1, cx))
             .on_mouse_up(MouseButton::Left, stop)
@@ -298,10 +301,15 @@ impl EntryView<'_> {
                 .child(icon("rating.svg", 9., palette.ink))
                 .child(format!("{rating:.1}"))
         });
+        let tight = at.width < TIGHT;
         // `None` é "ainda não sei", e aí não se desenha controle nenhum.
         let control = (!small && self.media_type.is_some()).then(|| {
             if self.counts() {
-                self.counter(11., palette.muted, cx).into_any_element()
+                let counter = self.counter(11., palette.muted, tight, cx);
+                // Na carta apertada os botões vão até perto da borda, e o número cabe.
+                counter
+                    .when(tight, |this| this.mx(px(-6.)))
+                    .into_any_element()
             } else {
                 div()
                     .flex()
@@ -396,7 +404,7 @@ impl EntryView<'_> {
         let control = (!narrow && self.media_type.is_some()).then(|| {
             let control = if self.counts() {
                 let color = cx.palette().ink;
-                self.counter(12., color, cx).into_any_element()
+                self.counter(12., color, false, cx).into_any_element()
             } else {
                 let status = self.status(12., cx.palette().faint, cx);
                 let centered = div().flex().justify_center().child(only(status));
@@ -544,7 +552,7 @@ impl EntryView<'_> {
                 )
             })
             .child(fixed(PROGRESS_WIDTH).when(self.counts(), |this| {
-                this.child(self.counter(12., palette.ink, cx))
+                this.child(self.counter(12., palette.ink, false, cx))
             }))
             .child(self.row_menu(cx))
             .test_support()
@@ -623,7 +631,7 @@ pub fn letter(title: &str, at: Size<Pixels>, initial: f32, cx: &App) -> Div {
 }
 
 /// O clique para no controle, e não abre a obra que está embaixo.
-fn stop(_: &MouseUpEvent, _: &mut Window, cx: &mut App) {
+pub fn stop(_: &MouseUpEvent, _: &mut Window, cx: &mut App) {
     cx.stop_propagation();
 }
 

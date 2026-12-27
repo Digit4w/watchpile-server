@@ -2,9 +2,9 @@
 use super::Piles;
 use crate::assets::icon;
 use crate::copy::{pile_list as copy, since};
-use crate::library::entry::{cover, letter};
+use crate::library::entry::{cover, letter, stop};
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
-use crate::widgets::{Action, confirm, menu_item, menu_separator};
+use crate::widgets::{Action, confirm, menu_item, menu_separator, pressable};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -126,6 +126,17 @@ impl PileView<'_> {
         (name, self.pile.pile.id as usize).into()
     }
 
+    /// Abre a pilha. Fica embaixo do menu dela.
+    fn link(&self, cx: &mut Context<Piles>) -> impl IntoElement + use<> {
+        let id = self.pile.pile.id;
+        pressable(self.key("open-pile"), self.pile.pile.name.clone(), true, cx)
+            .role(Role::Link)
+            .absolute()
+            .inset_0()
+            .rounded(RADIUS_MD)
+            .on_click(cx.listener(move |this, _, _, cx| this.visit(id, cx)))
+    }
+
     pub fn tile(&self, side: Pixels, cx: &mut Context<Piles>) -> AnyElement {
         let palette = cx.palette();
         let pile = self.pile;
@@ -139,11 +150,13 @@ impl PileView<'_> {
         div()
             .id(self.key("pile"))
             .group(TILE)
+            .relative()
             .w(side)
             .flex()
             .flex_col()
             .gap_2()
             .aria_label(pile.pile.name.clone())
+            .child(self.link(cx))
             .child(
                 div()
                     .relative()
@@ -165,6 +178,7 @@ impl PileView<'_> {
                     .child(
                         line(14., 20., palette.ink)
                             .font_weight(FontWeight::MEDIUM)
+                            .group_hover(TILE, |style| style.underline())
                             .child(pile.pile.name.clone()),
                     )
                     .child(line(12., 16., palette.faint).child(copy::titles(pile.entry_count))),
@@ -179,6 +193,7 @@ impl PileView<'_> {
         div()
             .id(self.key("pile"))
             .group(ROW)
+            .relative()
             .w_full()
             .h(px(if compact { 36. } else { 56. }))
             .flex()
@@ -190,6 +205,7 @@ impl PileView<'_> {
             .text_color(palette.faint)
             .aria_label(pile.pile.name.clone())
             .hover(|style| style.bg(palette.card))
+            .child(self.link(cx))
             .when(!compact, |this| {
                 this.child(art(pile, self.image.clone(), ROW_ART, cx))
             })
@@ -198,6 +214,7 @@ impl PileView<'_> {
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(palette.ink)
+                    .group_hover(ROW, |style| style.underline())
                     .child(pile.pile.name.clone()),
             )
             .child(grows().children(pile.pile.description.clone()))
@@ -223,6 +240,8 @@ impl PileView<'_> {
             .child(icon("icons/ellipsis.svg", 14., cx.palette().ink));
         div()
             .id(self.key("shortcuts"))
+            // O clique para aqui, e não abre a pilha que está embaixo.
+            .on_mouse_up(MouseButton::Left, stop)
             .focusable()
             .tab_stop(false)
             .when(menu.is_none(), |this| {

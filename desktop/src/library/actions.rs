@@ -106,6 +106,7 @@ impl Shelf {
                 self.open = None;
                 self.grab_by(Grab::Card(true), cx);
             }
+            Pick::Leave => self.leave(id, cx),
             Pick::Remove => self.show(id, Panel::Confirm, window, cx),
         }
     }
@@ -136,6 +137,7 @@ impl Shelf {
                 let offers = Offers {
                     opens: true,
                     reorders: this.order.grab == Grab::Card(false),
+                    leaves: this.pile.is_some(),
                 };
                 menu(entry, this.refreshing.contains(&id), offers, pick, cx)
             })),
@@ -312,6 +314,7 @@ pub enum Pick {
     Piles,
     Refresh,
     Reorder,
+    Leave,
     Remove,
 }
 
@@ -322,6 +325,8 @@ pub struct Offers {
     pub opens: bool,
     /// Só onde a ordem é da pessoa.
     pub reorders: bool,
+    /// Só dentro de uma pilha.
+    pub leaves: bool,
 }
 
 /// Quem é dono do menu decide o que cada escolha faz.
@@ -378,6 +383,12 @@ pub fn menu(
             this.child(
                 menu_item("reorder", "reorder.svg", copy::REORDER, ready, cx)
                     .on_click(on(Pick::Reorder)),
+            )
+        })
+        .when(offers.leaves, |this| {
+            this.child(
+                menu_item("leave-pile", "pile-remove.svg", copy::LEAVE, ready, cx)
+                    .on_click(on(Pick::Leave)),
             )
         })
         .child(menu_separator(cx))
