@@ -51,9 +51,14 @@ jobs:
       - run: bun run lint
       - run: bun run test
 
+  # A imagem roda o servidor em Rust, então ela espera os testes dele também.
+  rust:
+    needs: check
+    uses: ./.github/workflows/rust.yml
+
   docker:
     name: docker image
-    needs: check
+    needs: [check, rust]
     runs-on: ubuntu-latest
     # `packages: write` só é usado no push da main; declarar aqui é o escopo
     # mínimo do job, e o GITHUB_TOKEN dele não alcança mais nada.
@@ -88,30 +93,8 @@ jobs:
       - name: stage client build for the Docker image
         run: cp -r client/dist/* server/client-dist/
 
-      # ── As credenciais embarcadas entram AQUI, e só aqui ─────────────────
-      # `providers.embedded.ts` guarda literais vazios no repositório; este
-      # passo os preenche a partir de secrets, imediatamente antes de empacotar.
-      # Ver o cabeçalho daquele arquivo para o que a escolha compra e o que ela
-      # custa.
-      #
-      # **Só na main**, porque é o único lugar que publica: um PR não precisa da
-      # chave pra provar que o build está de pé, e não gastar cota em validação
-      # é metade do motivo de a chave não estar na fonte.
-      #
-      # Secret ausente NÃO derruba nada — a instalação degrada para "configure a
-      # sua", que é o modo de falha aceito desde 30/08/2026. O log diz qual
-      # faltou, pelo NOME.
-      - name: embed provider credentials
-        if: github.ref == 'refs/heads/main'
-        working-directory: server
-        env:
-          EMBED_TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          EMBED_MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
-        run: node scripts/embed-credentials.mjs
-
-
-      # QEMU só quando há arm64 pra emular — é o passo mais lento do job, e
-      # emular fora da main não paga: o Dockerfile não tem nada por arquitetura.
+      # QEMU só quando há arm64: o servidor compila sem emulação, mas a etapa
+      # final instala pacotes dentro da imagem da outra arquitetura.
       - uses: docker/setup-qemu-action@v3
         if: github.ref == 'refs/heads/main'
       - uses: docker/setup-buildx-action@v3
@@ -139,10 +122,22 @@ jobs:
       # todo PR provar que o Dockerfile continua de pé sem gastar registro.
       - name: build image
         uses: docker/build-push-action@v6
+        env:
+          EMBED_TMDB_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.TMDB_API_KEY || '' }}
+          EMBED_MAL_CLIENT_ID: ${{ github.ref == 'refs/heads/main' && secrets.MAL_CLIENT_ID || '' }}
         with:
           context: server
           platforms: ${{ github.ref == 'refs/heads/main' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: ${{ github.ref == 'refs/heads/main' }}
+          # As chaves embarcadas entram na compilação do servidor. **Só na main**,
+          # porque é o único lugar que publica. Secret ausente não derruba nada: a
+          # instalação pede a própria chave em Settings.
+          #
+          # O cache do Docker não percebe um secret que mudou. Aqui não há cache
+          # entre um run e outro, e ligar um pediria tirar esta etapa dele.
+          secret-envs: |
+            tmdb_api_key=EMBED_TMDB_API_KEY
+            mal_client_id=EMBED_MAL_CLIENT_ID
           # Duas tags e não uma: `:x.y.z` é o que se fixa num `compose.yaml` que
           # não pode mudar sozinho, e `:latest` é o que o README manda copiar.
           # Quem hospeda escolhe entre as duas, e a escolha é sobre atualizar.
@@ -186,8 +181,9 @@ jobs:
         working-directory: server
         run: bun install --frozen-lockfile
 
-      # Mesma substituição do job docker: o instalador embute o servidor, então
-      # a chave precisa entrar aqui também. Ver o cabeçalho de
+      # O instalador embute o servidor em Node, que guarda literais vazios no
+      # repositório. Este passo os preenche antes de empacotar, só na main, e o log
+      # diz pelo NOME qual secret faltou. Ver o cabeçalho de
       # `providers.embedded.ts`.
       - name: embed provider credentials
         if: github.ref == 'refs/heads/main'

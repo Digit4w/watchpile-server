@@ -26,11 +26,11 @@ Bun.serve     ❌  usar Hono com adapter Node
 
 O motivo é o Electron, que embute Node: API exclusiva do Bun não funciona dentro do app empacotado (brief, 3.2). Isto não é preferência, é requisito de portabilidade — e é o tipo de coisa que só quebra meses depois, na hora de empacotar.
 
-### O servidor em Rust, em construção — 26/12/2026
+### São dois servidores — 26/12/2026
 
-Este servidor está sendo reescrito em Rust, em `rust/`, com a mesma API e o mesmo
-banco. **O de Node continua sendo o que sai nas releases** até o outro responder
-por tudo, então defeito se corrige aqui. O que já foi portado, como se confere e
+O servidor foi reescrito em Rust, em `rust/`, com a mesma API e o mesmo banco. **A
+imagem do Docker roda o de Rust, e o app de desktop roda o de Node**, até existir o
+desktop em Rust. Defeito nos dois se corrige nos dois. O que já foi portado, como se confere e
 o que muda de propósito estão em [`rust/README.md`](rust/README.md).
 
 ## Estrutura
@@ -1896,7 +1896,8 @@ tela do produto. O que não pode faltar:
 - **Um volume só**, `/data`, com o banco e o cache de arte dentro. O cache precisa
   persistir junto, senão reconstrói a cada recriação do container
 - **`TZ` respeitado** — "assisti hoje" e o log dependem disso
-- **Imagem amd64 + arm64.** Boa parte desse público roda em Raspberry Pi
+- **Imagem amd64 + arm64.** Boa parte desse público roda em Raspberry Pi. O servidor
+  em Rust compila sem emulação, na máquina que constrói a imagem
 - **Log em stdout E em arquivo** (brief 5.1, corrigido em 14/09/2026): stdout é o
   `docker logs`; o arquivo mora em `/data/logs`, dentro do volume, com rotação — ver
   "O log de diagnóstico", acima. Tag `:x.y.z` além de `:latest`

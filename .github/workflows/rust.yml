@@ -1,14 +1,9 @@
 name: rust
 
-# O servidor em Rust (`rust/README.md`), enquanto ele convive com o de Node. Ele
-# não publica nada: quem sai na release continua sendo o `build.yml`.
+# O servidor em Rust (`rust/README.md`), que é o da imagem do Docker. Quem chama é
+# o `build.yml`, antes de construir a imagem.
 on:
-  pull_request:
-    branches: [dev, main]
-    paths-ignore: ['**.md']
-  push:
-    branches: [dev, main]
-    paths-ignore: ['**.md']
+  workflow_call:
 
 env:
   # Fixa, para um lint novo do clippy não deixar vermelho um PR que não é dele.

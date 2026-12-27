@@ -161,8 +161,8 @@ in Settings.
 ### Node directly (no Docker, no Electron)
 
 For those who already run a process supervisor (PM2, systemd) and would rather
-not run Docker. It is the same binary as the other two modes — what changes is
-only who starts the process.
+not run Docker. It is the server the desktop app runs, on Node. The Docker image
+runs the same API rewritten in Rust, and both open the same database.
 
 ```bash
 git clone https://github.com/Digit4w/watchpile-server.git
