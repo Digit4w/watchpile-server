@@ -909,9 +909,20 @@ pub mod settings {
             Section::Preferences => "Preferences",
             Section::Export => "Export",
             Section::MediaTypes => "Media types",
+            Section::Providers => "Providers",
             Section::Storage => "Storage",
             Section::About => "About",
         }
+    }
+
+    /// O botão que leva a uma seção.
+    pub fn open(destination: Section) -> String {
+        format!("Open {}", section(destination).to_lowercase())
+    }
+
+    pub fn pending(section: &str, count: usize) -> String {
+        let verb = if count == 1 { "needs" } else { "need" };
+        format!("{section}, {count} {verb} attention")
     }
 
     fn counted(count: i64, one: &str, many: &str) -> String {
@@ -1143,6 +1154,52 @@ pub mod settings {
                 "{} already {verb} at it. Unlink it there first — without this provider, artwork and details stop loading.",
                 titles(count)
             )
+        }
+    }
+
+    pub mod providers {
+        pub const BODY: &str =
+            "Where this server looks up titles. Everyone here searches through them.";
+        pub const NO_TYPE: &str = "Serves no type yet";
+        pub const EMPTY: &str = "No providers";
+        pub const EMPTY_BODY: &str = "Without one, titles can only be added by typing them in. Watchpile ships with several — if they are gone, this install was edited by hand.";
+
+        pub const EMBEDDED: &str = "Using the key that ships with Watchpile";
+        pub const EMBEDDED_BODY: &str = "Using the key that ships with Watchpile. It is shared by every install, so it can be rate limited. Your own key is free and takes a minute.";
+        pub const PASTE: &str = "Paste your key";
+        pub const REMOVE: &str = "Remove";
+        pub const UNDO: &str = "Undo";
+        pub const WILL_REMOVE: &str = "Will be removed when you save.";
+        pub const NO_CREDENTIALS: &str =
+            "This provider needs no credentials — it answers public requests.";
+
+        pub const TEST: &str = "Test connection";
+        pub const ASKING: &str = "Asking…";
+        pub const UNSENT: &str = "The request could not be sent.";
+        pub const RESPONSE: &str = "Provider response";
+        pub const ATTRIBUTION: &str = "Attribution";
+        pub const SAVE: &str = "Save";
+        pub const FAILED: &str = "That didn't save. Try again.";
+
+        /// Quem configura e quem usa.
+        pub fn reach(types: Option<&str>) -> String {
+            match types {
+                Some(types) => format!("{types} · set up by the server admin, used by everyone."),
+                None => "Not used by any type yet · set up by the server admin.".to_owned(),
+            }
+        }
+
+        /// Sem artigo: ele dependeria do nome que o provedor deu à chave.
+        pub fn missing(labels: &[&str]) -> String {
+            match labels {
+                [] => String::new(),
+                [only] => format!("Missing {only}"),
+                [others @ .., last] => format!("Missing {} and {last}", others.join(", ")),
+            }
+        }
+
+        pub fn locked_by(variable: &str) -> String {
+            format!("Set by {variable}. Editing here would do nothing, so the field is locked.")
         }
     }
 

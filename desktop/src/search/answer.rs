@@ -3,10 +3,12 @@ use super::{Event, Search};
 use crate::assets::icon;
 use crate::client::Failure;
 use crate::copy::form::YEAR_UNKNOWN;
+use crate::copy::settings::open;
 use crate::copy::{error, search as copy};
 use crate::library::fit::Grid;
 use crate::library::skeleton;
 use crate::library::title::{CardLook, catalog_card};
+use crate::settings::remedy;
 use crate::theme::{ActivePalette as _, RADIUS_SM};
 use crate::widgets::notice;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -115,6 +117,17 @@ impl Search {
             .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
     }
 
+    /// Onde o admin resolve. Vem primeiro: é a saída que faz a busca voltar.
+    fn set_up(&self, obstacle: Obstacle, cx: &mut Context<Self>) -> Option<Button> {
+        let section = remedy(obstacle).filter(|_| self.is_admin)?;
+        Some(
+            Button::new("set-up")
+                .outline()
+                .label(open(section))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Event::SetUp(section)))),
+        )
+    }
+
     fn idle(&self, source: &str, cx: &mut Context<Self>) -> Div {
         let body = copy::idle_body(self.plural(), source);
         notice(copy::IDLE, body, cx.palette().line, cx).child(self.to_library(
@@ -126,8 +139,13 @@ impl Search {
 
     fn no_source(&self, cx: &mut Context<Self>) -> Div {
         let title = copy::no_source_for(self.plural());
-        notice(title, copy::NO_SOURCE_BODY, cx.palette().line, cx)
-            .child(self.by_hand(copy::ADD_BY_HAND, cx).outline())
+        let actions = div()
+            .mt_1()
+            .flex()
+            .gap_2()
+            .children(self.set_up(Obstacle::NoProvider, cx))
+            .child(self.by_hand(copy::ADD_BY_HAND, cx).outline());
+        notice(title, copy::NO_SOURCE_BODY, cx.palette().line, cx).child(actions)
     }
 
     fn no_results(&self, term: &str, source: &str, cx: &mut Context<Self>) -> Div {
@@ -175,6 +193,7 @@ impl Search {
             .flex_wrap()
             .justify_center()
             .gap_2()
+            .children(self.set_up(*reason, cx))
             .when(again, |this| this.child(self.again(cx)))
             .when(again && !term.is_empty(), |this| {
                 this.child(self.to_library(copy::SEARCH_LIBRARY, term, cx))

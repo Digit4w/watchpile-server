@@ -6,12 +6,16 @@ mod row;
 pub use bell::Bell;
 pub use history::Notices;
 
+use crate::settings::Section;
+
 /// O que uma das duas mudou, e a outra precisa saber.
 pub enum Event {
     /// Estas foram vistas.
     Read(Vec<i64>),
     Dismissed(i64),
     SeeAll,
+    /// Ir resolver nas configurações.
+    SetUp(Section),
     SignedOut,
 }
 

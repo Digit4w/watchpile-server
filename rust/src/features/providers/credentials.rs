@@ -3,12 +3,12 @@
 
 use std::{collections::HashMap, env, fs};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::log::{Level, Log};
 
-#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Env,
@@ -34,7 +34,7 @@ fn embedded(provider: &str, key: &str) -> Option<&'static str> {
 }
 
 /// `WATCHPILE_PROVIDER_TMDB_API_KEY`.
-fn variable(provider: &str, key: &str) -> String {
+pub fn variable(provider: &str, key: &str) -> String {
     let part = |text: &str| {
         text.split(|letter: char| !letter.is_ascii_alphanumeric())
             .collect::<Vec<_>>()

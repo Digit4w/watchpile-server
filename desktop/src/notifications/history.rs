@@ -43,7 +43,7 @@ impl Notices {
                 this.each(cx, |one| match event {
                     Event::Read(ids) => one.read |= ids.contains(&one.id),
                     Event::Dismissed(id) => one.dismissed |= one.id == *id,
-                    Event::SeeAll | Event::SignedOut => {}
+                    Event::SeeAll | Event::SetUp(_) | Event::SignedOut => {}
                 });
             }),
         ];
@@ -231,7 +231,11 @@ impl Notices {
                 let rows = group.iter().map(|one| {
                     let id = one.id;
                     let dismiss = cx.listener(move |this, _, _, cx| this.dismiss(id, cx));
-                    row(one, On::Page, dismiss, cx)
+                    let page = cx.entity();
+                    let set_up = move |section, _: &mut Window, cx: &mut App| {
+                        page.update(cx, |_, cx| cx.emit(Event::SetUp(section)));
+                    };
+                    row(one, On::Page, set_up, dismiss, cx)
                 });
                 let rows: Vec<_> = rows.collect();
                 div()

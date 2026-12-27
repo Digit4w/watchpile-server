@@ -9,7 +9,7 @@ use crate::notifications::{self, Bell, Notices};
 use crate::piles::page::{self, PilePage};
 use crate::piles::{self, Piles, Pins};
 use crate::search::{self, Search};
-use crate::settings::{self, Settings};
+use crate::settings::{self, Section, Settings};
 use crate::theme::ActivePalette as _;
 use crate::widgets::destination;
 use gpui_kit::component::Icon;
@@ -119,7 +119,7 @@ impl Shell {
                     this.visit(entry.as_ref().clone(), window, cx);
                 }
             });
-        let search = cx.new(|cx| Search::new(client.clone(), window, cx));
+        let search = cx.new(|cx| Search::new(client.clone(), user.is_admin, window, cx));
         let from_search =
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 search::Event::SignedOut => cx.emit(LoggedOut),
@@ -131,6 +131,7 @@ impl Shell {
                     this.types.clone_from(types);
                     this.visit(entry.as_ref().clone(), window, cx);
                 }
+                search::Event::SetUp(section) => this.set_up(*section, window, cx),
                 search::Event::Added => this.library.update(cx, |library, cx| library.added(cx)),
                 search::Event::Library(term) => {
                     this.go(Place::Library, window, cx);
@@ -142,14 +143,16 @@ impl Shell {
         let notices = cx.new(|cx| Notices::new(client.clone(), bell.clone(), user.is_admin, cx));
         let from_bell = cx.subscribe_in(&bell, window, |this, _, event, window, cx| match event {
             notifications::Event::SeeAll => this.go(Place::Notifications, window, cx),
+            notifications::Event::SetUp(section) => this.set_up(*section, window, cx),
             notifications::Event::SignedOut => cx.emit(LoggedOut),
             _ => {}
         });
-        let from_notices = cx.subscribe(&notices, |_, _, event, cx| {
-            if matches!(event, notifications::Event::SignedOut) {
-                cx.emit(LoggedOut);
-            }
-        });
+        let from_notices =
+            cx.subscribe_in(&notices, window, |this, _, event, window, cx| match event {
+                notifications::Event::SetUp(section) => this.set_up(*section, window, cx),
+                notifications::Event::SignedOut => cx.emit(LoggedOut),
+                _ => {}
+            });
         let settings = cx.new(|_| Settings::new(client.clone(), user.clone()));
         let from_settings =
             cx.subscribe_in(
@@ -158,7 +161,11 @@ impl Shell {
                 |this, _, event, window, cx| match event {
                     settings::Event::Closed => this.go(Place::Home, window, cx),
                     settings::Event::Retyped => {
-                        this.library.update(cx, |library, cx| library.renew(cx))
+                        this.library.update(cx, |library, cx| library.renew(cx));
+                        this.bell.update(cx, |bell, cx| bell.count(cx));
+                    }
+                    settings::Event::Configured => {
+                        this.bell.update(cx, |bell, cx| bell.count(cx));
                     }
                     settings::Event::Emptied => {
                         this.library
@@ -242,7 +249,8 @@ impl Shell {
 
     fn visit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
         let (client, types) = (self.client.clone(), self.types.clone());
-        let title = cx.new(|cx| Title::new(client, entry, types, window, cx));
+        let is_admin = self.user.is_admin;
+        let title = cx.new(|cx| Title::new(client, is_admin, entry, types, window, cx));
         let listening = cx.subscribe_in(&title, window, |this, _, event, window, cx| {
             this.library.update(cx, |library, cx| match event {
                 title::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
@@ -261,6 +269,7 @@ impl Shell {
                 }
                 title::Event::Related(title) => this.look(title.as_ref().clone(), window, cx),
                 title::Event::Owned(entry) => this.visit(entry.as_ref().clone(), window, cx),
+                title::Event::SetUp(section) => this.set_up(*section, window, cx),
                 title::Event::SignedOut => cx.emit(LoggedOut),
                 _ => {}
             }
@@ -350,6 +359,13 @@ impl Shell {
         }
         self.repin(cx);
         cx.notify();
+    }
+
+    /// Direto para a seção que resolve o que se acabou de ler.
+    fn set_up(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings
+            .update(cx, |settings, _| settings.aim(section));
+        self.go(Place::Settings, window, cx);
     }
 
     fn log_out(&mut self, cx: &mut Context<Self>) {

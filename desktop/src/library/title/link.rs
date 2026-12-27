@@ -3,9 +3,11 @@
 use crate::art::Covers;
 use crate::client::{Client, Failure};
 use crate::copy::form::YEAR_UNKNOWN;
+use crate::copy::settings::open;
 use crate::copy::{error, title::sources as copy};
 use crate::library::TYPING;
 use crate::library::entry::cover;
+use crate::settings::{Section, remedy};
 use crate::theme::{ActivePalette as _, DISABLED, RADIUS_MD, RADIUS_SM};
 use crate::widgets::{Pressable, chip, pressable};
 use gpui_kit::component::button::Button;
@@ -23,11 +25,14 @@ pub enum Event {
     Linked,
     /// Outra obra da biblioteca já é esta do catálogo.
     Owned(Box<Entry>),
+    /// Ir resolver nas configurações.
+    SetUp(Section),
     SignedOut,
 }
 
 pub struct LinkSheet {
     client: Client,
+    is_admin: bool,
     entry: i64,
     media_type: String,
     title: String,
@@ -56,13 +61,14 @@ impl EventEmitter<Event> for LinkSheet {}
 impl LinkSheet {
     pub fn open(
         client: Client,
+        is_admin: bool,
         entry: &Entry,
         info: Option<&MediaType>,
         linked: Vec<String>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
-        let this = cx.new(|cx| Self::new(client, entry, info, linked, window, cx));
+        let this = cx.new(|cx| Self::new(client, is_admin, entry, info, linked, window, cx));
         let (sheet, term) = (this.clone(), this.read(cx).term.clone());
         window.open_sheet(cx, move |panel, _, cx| {
             panel
@@ -78,6 +84,7 @@ impl LinkSheet {
 
     fn new(
         client: Client,
+        is_admin: bool,
         entry: &Entry,
         info: Option<&MediaType>,
         linked: Vec<String>,
@@ -97,6 +104,7 @@ impl LinkSheet {
         ];
         let mut this = Self {
             client,
+            is_admin,
             entry: entry.id,
             media_type: entry.media_type.clone(),
             title: entry.title.clone(),
@@ -365,7 +373,12 @@ impl LinkSheet {
                 (title, body.to_owned(), palette.danger.opacity(0.4), true)
             }
         };
+        let set_up = match failure {
+            Failure::Unsearchable(refusal) => self.set_up(refusal.reason, cx),
+            _ => None,
+        };
         self.frame(title, Some(body), outline, cx)
+            .children(set_up)
             .when(again, |this| {
                 this.child(
                     div().flex().mt_1().child(
@@ -383,6 +396,21 @@ impl LinkSheet {
                     ),
                 )
             })
+    }
+
+    /// Onde o admin resolve.
+    fn set_up(&self, obstacle: Obstacle, cx: &mut Context<Self>) -> Option<Div> {
+        let section = remedy(obstacle).filter(|_| self.is_admin)?;
+        let button = Button::new("set-up")
+            .outline()
+            .small()
+            .label(open(section))
+            .on_click(cx.listener(move |_, _, window, cx| {
+                cx.emit(Event::SetUp(section));
+                // Fechar descarta esta folha, e o aviso dela junto se ainda não saiu.
+                window.defer(cx, |window, cx| window.close_sheet(cx));
+            }));
+        Some(div().flex().mt_1().child(button))
     }
 
     /// O que a folha diz quando não há o que escolher.
@@ -417,7 +445,9 @@ impl LinkSheet {
         let palette = cx.palette();
         if self.serving.is_empty() {
             let body = Some(copy::NO_SOURCE_BODY.to_owned());
-            return self.frame(copy::NO_SOURCE, body, palette.line, cx);
+            return self
+                .frame(copy::NO_SOURCE, body, palette.line, cx)
+                .children(self.set_up(Obstacle::NoProvider, cx));
         }
         let options = match &self.options {
             Some(options) if options.is_empty() => {

@@ -1,9 +1,13 @@
 //! Um aviso. O painel resume, e a tela mostra inteiro: não há outro lugar para ler o que
 //! o painel corta.
 use crate::assets::icon;
+use crate::copy::settings::open;
 use crate::copy::{notifications as copy, since};
+use crate::settings::Section;
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
 use crate::widgets::{Pressable, hint, pressable, revealed};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use watchpile_server::api::Notification;
@@ -26,9 +30,15 @@ fn glyph(kind: &str) -> &'static str {
     }
 }
 
+/// Onde se resolve o que o aviso diz.
+fn remedy(kind: &str) -> Option<Section> {
+    matches!(kind, "provider-missing-key" | "provider-embedded-key").then_some(Section::Providers)
+}
+
 pub fn row(
     notification: &Notification,
     on: On,
+    set_up: impl Fn(Section, &mut Window, &mut App) + 'static,
     dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Pressable {
@@ -114,14 +124,22 @@ pub fn row(
                 .child(
                     line(title)
                         .font_weight(FontWeight::MEDIUM)
-                        .when(panel, |this| this.line_clamp(2)),
+                        .when(panel, |this| this.line_clamp(2).text_ellipsis()),
                 )
                 .child(
                     line(body)
                         .mt_0p5()
                         .text_color(palette.muted)
-                        .when(panel, |this| this.line_clamp(3)),
+                        .when(panel, |this| this.line_clamp(3).text_ellipsis()),
                 )
+                .children(remedy(&notification.kind).map(|section| {
+                    let button = Button::new(("set-up", id))
+                        .outline()
+                        .small()
+                        .label(open(section))
+                        .on_click(move |_, window, cx| set_up(section, window, cx));
+                    div().flex().mt_1p5().child(button)
+                }))
                 .children(below),
         )
         .children(beside)
