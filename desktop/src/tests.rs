@@ -35,11 +35,19 @@ fn start(dir: &Path) -> Backend {
     .unwrap()
 }
 
+/// A biblioteca, que é onde a maioria dos testes trabalha. Com sessão, o app abre na
+/// Home.
 fn open(backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
     open_at(size(px(1280.), px(800.)), backend, cx)
 }
 
 fn open_at(at: Size<Pixels>, backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
+    let window = open_app(at, backend, cx);
+    update(window, cx, |window, cx| window.click("nav-library", cx));
+    window
+}
+
+fn open_app(at: Size<Pixels>, backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
     let client = Client::new(&backend.origin(), &backend.data_dir);
     let window = cx.open_window(at, |window, cx| {
         let view = cx.new(|cx| Watchpile::new(client, window, cx));
@@ -108,7 +116,7 @@ fn keeps_the_first_account_signed_in_until_it_logs_out(cx: &mut TestAppContext) 
     });
 
     let backend = start(&dir.0);
-    let window = open(&backend, cx);
+    let window = open_app(size(px(1280.), px(800.)), &backend, cx);
     update(window, cx, |window, cx| {
         assert!(window.try_find("nav-library").is_none());
         // Curta demais para ser aceita: em vez de enviar, volta para o campo.
@@ -123,7 +131,7 @@ fn keeps_the_first_account_signed_in_until_it_logs_out(cx: &mut TestAppContext) 
         window.press("enter", cx);
     });
     // Fechar no meio não pula o que falta da instalação.
-    let window = open(&backend, cx);
+    let window = open_app(size(px(1280.), px(800.)), &backend, cx);
     let types = {
         let client = Client::new(&backend.origin(), &backend.data_dir);
         move || client.media_types().unwrap()
@@ -157,7 +165,7 @@ fn keeps_the_first_account_signed_in_until_it_logs_out(cx: &mut TestAppContext) 
 
     // Fechar e abrir o app não pede a senha de novo.
     let backend = start(&dir.0);
-    let window = open(&backend, cx);
+    let window = open_app(size(px(1280.), px(800.)), &backend, cx);
     update(window, cx, |window, cx| {
         assert!(window.find("nav-library").visible());
         window.click("account", cx);
@@ -1079,4 +1087,81 @@ fn says_why_a_title_cannot_be_linked(cx: &mut TestAppContext) {
         assert!(window.try_find("link-search").is_none());
         assert!(window.try_find("link-refusal").is_some());
     });
+}
+
+#[gpui_kit::test]
+fn shows_each_widget_with_its_own_slice(cx: &mut TestAppContext) {
+    let dir = TempDir::new("home");
+    let (backend, client) = signed_in(&dir, cx);
+    let frieren = add(&client, "anime", "Frieren", Some(28));
+    let berserk = add(&client, "manga", "Berserk", None);
+    client.set_status(frieren as i64, Status::Watching).unwrap();
+    let pile = client.create_pile("Weekend").unwrap().id;
+    client.set_in_pile(berserk as i64, pile, true).unwrap();
+    let widget = |widget| client.add_widget(widget).unwrap().id as usize;
+    let watching = widget(json!({
+        "type": "list", "title": "Now", "filter": { "status": ["watching"] }, "w": 6, "h": 4,
+    }));
+    let weekend = widget(json!({
+        "type": "scroll", "pileIds": [pile], "x": 6, "w": 6, "h": 4,
+    }));
+    let all = widget(json!({ "type": "grid", "y": 4, "w": 12, "h": 4 }));
+    let at = |widget: usize, name: &'static str, entry: usize| {
+        [ElementId::from(("widget", widget)), (name, entry).into()]
+    };
+    let shows = |window: &mut Window, widget, entry| {
+        let [widget, entry] = at(widget, "entry", entry);
+        window.within(widget).try_find(entry).is_some()
+    };
+
+    let window = open_app(size(px(1280.), px(800.)), &backend, cx);
+    update(window, cx, |window, cx| {
+        let mut name = |widget: usize| {
+            let name = window.within(("widget", widget)).find("name");
+            name.label().map(str::to_owned)
+        };
+        assert_eq!(name(watching).as_deref(), Some("Now"));
+        assert_eq!(name(weekend).as_deref(), Some("Scroll · Weekend"));
+        assert_eq!(name(all).as_deref(), Some("Grid · Whole library"));
+        for (widget, titles) in [
+            (watching, [true, false]),
+            (weekend, [false, true]),
+            (all, [true, true]),
+        ] {
+            let found = [frieren, berserk].map(|entry| shows(window, widget, entry));
+            assert_eq!(found, titles);
+        }
+        let [widget, more] = at(watching, "more", frieren);
+        window.within(widget).click(more, cx);
+    });
+    // O que um widget grava aparece nos outros.
+    assert_eq!(client.entry(frieren as i64).unwrap().progress, 1);
+    update(window, cx, |window, cx| {
+        let [widget, less] = at(all, "less", frieren);
+        window.within(widget).click(less, cx);
+    });
+    assert_eq!(client.entry(frieren as i64).unwrap().progress, 0);
+
+    // O que se fez em outra tela muda o recorte quando se volta.
+    update(window, cx, |window, cx| window.click("nav-library", cx));
+    client
+        .set_status(frieren as i64, Status::Completed)
+        .unwrap();
+    client.set_status(berserk as i64, Status::Watching).unwrap();
+    update(window, cx, |window, cx| window.click("nav-home", cx));
+    update(window, cx, |window, cx| {
+        assert!(!shows(window, watching, frieren));
+        assert!(shows(window, watching, berserk));
+        let [widget, open] = at(all, "open", berserk);
+        window.within(widget).click(open, cx);
+    });
+    // E da obra se volta para a Home.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("widget", all)).is_none());
+        window.click("back", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.find(("widget", all)).visible());
+    });
+    backend.close().unwrap();
 }

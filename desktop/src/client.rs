@@ -10,7 +10,7 @@ use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
     Credentials, Details, Entry, History, Link, MediaType, Pile, ProviderName, Reason, Refusal,
-    Relation, Results, Sort, Status, Unit, Units, User, Visibility, encode, setup,
+    Relation, Results, Sort, Status, Unit, Units, User, Visibility, Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -297,6 +297,19 @@ impl Client {
             return Err(Failure::Unsearchable(response.body_mut().read_json()?));
         }
         read(response)
+    }
+
+    pub fn widgets(&self) -> Result<Vec<Widget>> {
+        self.get("/api/home-widgets")
+    }
+
+    #[cfg(test)]
+    pub fn add_widget(&self, widget: Value) -> Result<Widget> {
+        read(self.post("/api/home-widgets", widget)?)
+    }
+
+    pub fn widget_entries(&self, id: i64) -> Result<Vec<Entry>> {
+        self.get(&format!("/api/home-widgets/{id}/entries"))
     }
 
     pub fn piles(&self) -> Result<Vec<Pile>> {

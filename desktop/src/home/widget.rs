@@ -1,0 +1,302 @@
+//! Um widget: o nome, e as obras do recorte dele numa lista, em cartas ou numa fita.
+use super::layout::{GAP, HEADER, HEADER_GAP, INSET};
+use crate::client::Client;
+use crate::copy::{error, home as copy};
+use crate::library::fit::Grid;
+use crate::library::shelf::{Shelf, Vocabulary};
+use crate::theme::{ActivePalette as _, RADIUS_LG};
+use crate::widgets::hint;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use std::cell::Cell;
+use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
+use watchpile_server::api::{Entry, Kind, Pile, Widget};
+
+const LINE_COVER: Size<Pixels> = size(px(36.), px(54.));
+/// A carta da fita tem a menor largura: aqui não há fileira a preencher.
+const CARD: Size<Pixels> = size(px(133.33), px(200.));
+
+pub struct Tile {
+    client: Client,
+    pub widget: Widget,
+    /// De onde as obras vêm: as pilhas, ou a biblioteca.
+    source: String,
+    pub shelf: Entity<Shelf>,
+    failed: bool,
+    /// O lugar que a Home deu a ele.
+    pub size: Size<Pixels>,
+    list: UniformListScrollHandle,
+    strip: ScrollHandle,
+    /// Onde a rolagem de dentro estava no último giro da roda.
+    rolled: Rc<Cell<Point<Pixels>>>,
+    loading: Task<()>,
+    _shelf: Subscription,
+}
+
+impl Tile {
+    pub fn new(client: Client, widget: Widget, cx: &mut Context<Self>) -> Self {
+        let shelf = cx.new(|cx| Shelf::new(client.clone(), cx));
+        Self {
+            client,
+            widget,
+            source: String::new(),
+            _shelf: cx.observe(&shelf, |_, _, cx| cx.notify()),
+            shelf,
+            failed: false,
+            size: Size::default(),
+            list: UniformListScrollHandle::new(),
+            strip: ScrollHandle::new(),
+            rolled: Rc::default(),
+            loading: Task::ready(()),
+        }
+    }
+
+    /// O que o servidor diz dele agora.
+    pub fn set(
+        &mut self,
+        widget: Widget,
+        piles: &[Pile],
+        vocabulary: Arc<Vocabulary>,
+        cx: &mut Context<Self>,
+    ) {
+        let names = piles
+            .iter()
+            .filter(|pile| widget.pile_ids.contains(&pile.id));
+        let names: Vec<_> = names.map(|pile| pile.name.as_str()).collect();
+        self.source = if names.is_empty() {
+            copy::WHOLE_LIBRARY.to_owned()
+        } else {
+            names.join(" · ")
+        };
+        self.widget = widget;
+        self.shelf
+            .update(cx, |shelf, _| shelf.vocabulary = vocabulary);
+        self.load(cx);
+    }
+
+    /// Relê as obras, com as de antes na tela até a resposta chegar.
+    pub fn load(&mut self, cx: &mut Context<Self>) {
+        if self.widget.r#type == Kind::Stats {
+            return;
+        }
+        let (client, id) = (self.client.clone(), self.widget.id);
+        let asking = cx.background_spawn(async move { client.widget_entries(id) });
+        self.loading = cx.spawn(async move |this, cx| {
+            let answer = asking.await;
+            this.update(cx, |this, cx| {
+                this.failed = answer.is_err();
+                if let Ok(entries) = answer {
+                    this.shelf
+                        .update(cx, |shelf, cx| shelf.show_all(entries, cx));
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+    }
+
+    pub fn replace(&self, entry: Entry, cx: &mut Context<Self>) {
+        self.shelf.update(cx, |shelf, cx| shelf.replace(entry, cx));
+    }
+
+    pub fn forget(&self, id: i64, cx: &mut Context<Self>) {
+        self.shelf.update(cx, |shelf, cx| shelf.forget(id, cx));
+    }
+
+    fn header(&self, cx: &App) -> impl IntoElement {
+        let derived = format!("{} · {}", copy::kind(self.widget.r#type), self.source);
+        let name = self.widget.title.clone().unwrap_or_else(|| derived.clone());
+        div()
+            .h(px(HEADER))
+            .mb(px(HEADER_GAP))
+            .flex_none()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .id("name")
+                    .min_w_0()
+                    .truncate()
+                    .role(Role::Heading)
+                    .aria_label(name.clone())
+                    .tooltip(hint(derived))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(cx.palette().faint)
+                    .child(name.to_uppercase())
+                    .test_support(),
+            )
+    }
+
+    fn inside(&self) -> Size<Pixels> {
+        size(
+            self.size.width - px(INSET * 2.),
+            self.size.height - px(INSET * 2. + HEADER + HEADER_GAP),
+        )
+    }
+
+    fn grid(&self) -> Grid {
+        Grid::new(self.inside().width.into(), false)
+    }
+
+    fn rows(
+        &mut self,
+        rows: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let (kind, grid, width) = (self.widget.r#type, self.grid(), self.inside().width);
+        let rows = self.shelf.update(cx, |shelf, cx| {
+            if kind == Kind::Grid {
+                return shelf.cards(rows, grid, false, window, cx);
+            }
+            shelf.lines(rows, Some(LINE_COVER), window, cx, |entry, cx| {
+                div().pb(px(GAP)).child(entry.line(width, cx))
+            })
+        });
+        rows.into_iter()
+            .map(IntoElement::into_any_element)
+            .collect()
+    }
+
+    /// A roda gira a lista de dentro, e a página só quando a lista não tem mais para
+    /// onde ir.
+    fn wheel(&self, inner: ScrollHandle) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + use<> {
+        let rolled = self.rolled.clone();
+        move |_, _, cx| {
+            let now = inner.offset();
+            if rolled.replace(now) != now {
+                cx.stop_propagation();
+            }
+        }
+    }
+
+    fn list(&self, count: usize, cx: &mut Context<Self>) -> AnyElement {
+        let rows = match self.widget.r#type {
+            Kind::Grid => count.div_ceil(self.grid().columns),
+            _ => count,
+        };
+        let inner = self.list.0.borrow().base_handle.clone();
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .on_scroll(self.wheel(inner))
+            .child(
+                // Cada linha traz o vão que a separa da próxima, e o da última fica
+                // para fora.
+                uniform_list("titles", rows, cx.processor(Self::rows))
+                    .track_scroll(&self.list)
+                    .w_full()
+                    .h(self.inside().height + px(GAP)),
+            )
+            .vertical_scrollbar(&self.list)
+            .into_any_element()
+    }
+
+    fn strip(&self, count: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let step = f32::from(CARD.width) + GAP;
+        let shown = on_strip(
+            -f32::from(self.strip.offset().x),
+            self.inside().width.into(),
+            count,
+        );
+        let room = |cards: usize| div().flex_none().w(px(cards as f32 * step));
+        let (before, after) = (room(shown.start), room(count - shown.end));
+        let cards = self
+            .shelf
+            .update(cx, |shelf, cx| shelf.strip(shown, CARD, window, cx));
+        let strip = div()
+            .id("strip")
+            .size_full()
+            .flex()
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.strip)
+            .child(before)
+            .children(cards.into_iter().enumerate().map(|(index, card)| {
+                div()
+                    .flex_none()
+                    .when(index > 0, |this| this.ml(px(GAP)))
+                    .child(card)
+            }))
+            .child(after);
+        div()
+            .size_full()
+            .on_scroll(self.wheel(self.strip.clone()))
+            .child(strip)
+            .into_any_element()
+    }
+}
+
+/// As cartas da fita que aparecem.
+fn on_strip(scrolled: f32, width: f32, count: usize) -> Range<usize> {
+    let step = f32::from(CARD.width) + GAP;
+    let first = (scrolled.max(0.) / step).floor() as usize;
+    let last = ((scrolled.max(0.) + width) / step).ceil() as usize;
+    first.min(count)..last.min(count)
+}
+
+impl Render for Tile {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = cx.palette();
+        let entries = self.shelf.read(cx).entries.as_ref().map(Vec::len);
+        let note = match (self.widget.r#type, entries) {
+            (Kind::Stats, _) => Some((copy::NOT_BUILT, palette.faint)),
+            _ if self.failed => Some((error::TITLE, palette.danger)),
+            (_, Some(0)) => Some((copy::NOTHING, palette.faint)),
+            _ => None,
+        };
+        let content = match (&note, entries) {
+            (Some((text, color)), _) => {
+                self.shelf.update(cx, |shelf, cx| shelf.rest(window, cx));
+                let line = div().text_size(px(14.)).text_color(*color).child(*text);
+                Some(line.into_any_element())
+            }
+            (None, Some(count)) if self.widget.r#type == Kind::Scroll => {
+                Some(self.strip(count, window, cx))
+            }
+            (None, Some(count)) => Some(self.list(count, cx)),
+            (None, None) => None,
+        };
+        div()
+            .id(("widget", self.widget.id as usize))
+            .size_full()
+            .flex()
+            .flex_col()
+            .p(px(INSET))
+            .rounded(RADIUS_LG)
+            .bg(palette.card)
+            // Sombra e não borda: a borda sairia de dentro da altura, e um pixel já
+            // corta a última fileira.
+            .shadow(vec![BoxShadow {
+                color: palette.line,
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(1.),
+                inset: false,
+            }])
+            .child(self.header(cx))
+            .child(div().flex_1().min_h_0().children(content))
+            .test_support()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_strip;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn only_the_cards_in_view_are_drawn() {
+        assert_eq!(on_strip(0., 440., 1000), 0..3);
+        assert_eq!(on_strip(150., 440., 1000), 1..4);
+        assert_eq!(on_strip(200., 440., 1000), 1..5);
+        assert_eq!(on_strip(0., 440., 2), 0..2);
+        assert_eq!(on_strip(9000., 440., 10), 10..10);
+        assert_eq!(on_strip(-50., 440., 10), 0..3);
+    }
+}

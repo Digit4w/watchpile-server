@@ -16,7 +16,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::popover::{Popover, PopoverState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use watchpile_server::api::{MediaType, Sort};
+use watchpile_server::api::Sort;
 
 const GAP: f32 = 8.;
 const CHIP_TEXT: Pixels = px(14.);
@@ -43,7 +43,7 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = cx.palette();
-        let count = self.total.map(|total| match &self.entries {
+        let count = self.total.map(|total| match &self.shelf.read(cx).entries {
             Some(entries) if self.filters.any() => copy::count_filtered(entries.len(), total),
             _ => copy::count(total),
         });
@@ -107,7 +107,7 @@ impl Library {
     /// Filtro ligado nunca some da fileira, caiba o resto ou não.
     fn chips(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
-        let offered: Vec<MediaType> = self.offered(None).cloned().collect();
+        let offered = self.offered(cx);
         let measure = |text: &str| {
             let run = window.text_style().to_run(text.len());
             let line =
@@ -295,6 +295,9 @@ impl Menu {
         let media_type = match &library.filters.media_type {
             None => copy::ANY_TYPE.to_owned(),
             Some(slug) => library
+                .shelf
+                .read(cx)
+                .vocabulary
                 .info(slug)
                 .map_or_else(|| slug.clone(), |info| info.resolved.plural.clone()),
         };
@@ -361,8 +364,9 @@ impl Menu {
         let current = library.filters.media_type.as_ref();
         let options = [(None, copy::ANY_TYPE.to_owned())].into_iter().chain(
             library
-                .offered(None)
-                .map(|info| (Some(info.slug.clone()), info.resolved.plural.clone())),
+                .offered(cx)
+                .into_iter()
+                .map(|info| (Some(info.slug), info.resolved.plural)),
         );
         // Tipos não têm teto, e o menu tem.
         div()

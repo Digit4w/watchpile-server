@@ -2,6 +2,7 @@
 use super::Library;
 use super::entry::{STATUSES, cover, type_icon};
 use super::piles::PilePicker;
+use super::shelf::Shelf;
 use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{entry, form as copy, library, piles, title};
@@ -539,7 +540,7 @@ impl Library {
     }
 
     pub fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let types = self.offered(None).cloned().collect();
+        let types = self.offered(cx);
         let subject = Subject::New {
             status: Status::Watching,
             piles: cx.new(|cx| PilePicker::field(self.client.clone(), None, window, cx)),
@@ -550,17 +551,19 @@ impl Library {
             this.added(cx);
         });
     }
+}
 
+impl Shelf {
     pub fn edit(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.entry(id) else {
             return;
         };
         let subject = Subject::existing(entry);
-        let types = self.offered(Some(&entry.media_type)).cloned().collect();
+        let types = self.vocabulary.offered(Some(&entry.media_type));
         self.open = None;
         let client = self.client.clone();
         open(client, subject, types, window, cx, |this, saved, _, cx| {
-            this.replace(saved, cx);
+            this.keep(saved, cx);
         });
     }
 }

@@ -2,6 +2,7 @@
 use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{account, app, nav};
+use crate::home::{self, Home};
 use crate::library::title::{self, Found, Title, found};
 use crate::library::{self, Library};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
@@ -20,12 +21,21 @@ pub struct LoggedOut;
 pub struct Shell {
     client: Client,
     user: User,
+    place: Place,
+    home: Entity<Home>,
     library: Entity<Library>,
-    /// As obras abertas por cima da biblioteca, que guarda o lugar da lista. De uma se
+    /// As obras abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
-    _library: Subscription,
+    _places: [Subscription; 2],
+}
+
+/// Aonde a navegação leva.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Home,
+    Library,
 }
 
 enum Page {
@@ -54,7 +64,24 @@ impl EventEmitter<LoggedOut> for Shell {}
 impl Shell {
     pub fn new(client: Client, user: User, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = cx.new(|cx| Library::new(client.clone(), window, cx));
-        let listening =
+        let home = cx.new(|_| Home::new(client.clone()));
+        let from_home = cx.subscribe_in(&home, window, |this, _, event, window, cx| {
+            this.library.update(cx, |library, cx| match event {
+                home::Event::Changed(entry) => library.replace(entry.as_ref().clone(), cx),
+                home::Event::Cover(id) => library.forget_cover(*id, cx),
+                home::Event::Removed(id) => library.forget(*id, cx),
+                home::Event::SignedOut | home::Event::Open(..) => {}
+            });
+            match event {
+                home::Event::SignedOut => cx.emit(LoggedOut),
+                home::Event::Open(entry, types) => {
+                    this.types = types.clone();
+                    this.visit(entry.as_ref().clone(), window, cx);
+                }
+                _ => {}
+            }
+        });
+        let from_library =
             cx.subscribe_in(&library, window, |this, _, event, window, cx| match event {
                 library::Event::SignedOut => cx.emit(LoggedOut),
                 library::Event::Open(entry, types) => {
@@ -62,13 +89,16 @@ impl Shell {
                     this.visit(entry.as_ref().clone(), window, cx);
                 }
             });
+        home.update(cx, |home, cx| home.load(cx));
         Self {
             client,
             user,
+            place: Place::Home,
+            home,
             library,
             pages: Vec::new(),
             types: Vec::new(),
-            _library: listening,
+            _places: [from_home, from_library],
         }
     }
 
@@ -83,9 +113,13 @@ impl Shell {
                 _ => {}
             });
             match event {
+                title::Event::Cover(id) => {
+                    this.home.update(cx, |home, cx| home.forget_cover(*id, cx));
+                }
                 title::Event::Closed => this.back(window, cx),
                 title::Event::Home => {
                     this.pages.clear();
+                    this.settle(cx);
                 }
                 title::Event::Related(title) => this.look(title.as_ref().clone(), window, cx),
                 title::Event::Owned(entry) => this.visit(entry.as_ref().clone(), window, cx),
@@ -132,6 +166,35 @@ impl Shell {
     fn close(&mut self, cx: &mut Context<Self>) {
         if let Some((page, _)) = self.pages.pop() {
             page.rest(cx);
+        }
+        self.settle(cx);
+        cx.notify();
+    }
+
+    /// A Home voltou à vista, e o que se fez fora dela pode ter mudado os recortes.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        if self.pages.is_empty() && self.place == Place::Home {
+            self.home.update(cx, |home, cx| home.load(cx));
+        }
+    }
+
+    fn go(&mut self, to: Place, window: &mut Window, cx: &mut Context<Self>) {
+        if self.place != to {
+            match self.place {
+                Place::Home => self.home.update(cx, |home, cx| home.rest(window, cx)),
+                Place::Library => self
+                    .library
+                    .update(cx, |library, cx| library.rest(window, cx)),
+            }
+            self.place = to;
+        }
+        // As de trás já se gravaram quando saíram da frente.
+        let covered = self.pages.len().saturating_sub(1);
+        self.pages.drain(..covered);
+        match self.pages.first() {
+            Some((Page::Title(title), _)) => title.update(cx, |title, cx| title.leave(cx)),
+            Some((Page::Found(_), _)) => self.close(cx),
+            None => self.settle(cx),
         }
         cx.notify();
     }
@@ -208,6 +271,36 @@ impl Shell {
             })
     }
 
+    fn destination(&self, to: Place, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let palette = cx.palette();
+        let (id, label, glyph) = match to {
+            Place::Home => ("nav-home", nav::HOME, "home.svg"),
+            Place::Library => ("nav-library", nav::LIBRARY, "library.svg"),
+        };
+        let on = self.place == to;
+        let color = if on { palette.surface } else { palette.muted };
+        pressable(id, label, true, cx)
+            .role(Role::Link)
+            .aria_selected(on)
+            .px_3()
+            .py_2()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded(RADIUS_MD)
+            .text_size(px(14.))
+            .text_color(color)
+            .when(on, |this| {
+                this.bg(palette.ink).font_weight(FontWeight::MEDIUM)
+            })
+            .when(!on, |this| {
+                this.hover(|style| style.bg(palette.raised).text_color(palette.ink))
+            })
+            .child(icon(glyph, 18., color))
+            .child(label)
+            .on_click(cx.listener(move |this, _, window, cx| this.go(to, window, cx)))
+    }
+
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
         div()
@@ -237,32 +330,12 @@ impl Shell {
             )
             // Só entra aqui o destino que já existe neste app.
             .child(
-                pressable("nav-library", nav::LIBRARY, true, cx)
-                    .role(Role::Link)
-                    .px_3()
-                    .py_2()
+                div()
                     .flex()
-                    .items_center()
-                    .gap_3()
-                    .rounded(RADIUS_MD)
-                    .bg(palette.ink)
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(palette.surface)
-                    .child(icon("library.svg", 18., palette.surface))
-                    .child(nav::LIBRARY)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        // As de trás já se gravaram quando saíram da frente.
-                        let covered = this.pages.len().saturating_sub(1);
-                        this.pages.drain(..covered);
-                        match this.pages.first() {
-                            Some((Page::Title(title), _)) => {
-                                title.update(cx, |title, cx| title.leave(cx));
-                            }
-                            Some((Page::Found(_), _)) => this.close(cx),
-                            None => {}
-                        }
-                    })),
+                    .flex_col()
+                    .gap_1()
+                    .child(self.destination(Place::Home, cx))
+                    .child(self.destination(Place::Library, cx)),
             )
             .child(div().flex_1())
             .child(
@@ -288,6 +361,7 @@ impl Render for Shell {
                     .map(|this| match self.pages.last() {
                         Some((Page::Title(title), _)) => this.child(title.clone()),
                         Some((Page::Found(found), _)) => this.child(found.clone()),
+                        None if self.place == Place::Home => this.child(self.home.clone()),
                         None => this.child(self.library.clone()),
                     }),
             )
