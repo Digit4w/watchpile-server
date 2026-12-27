@@ -73,7 +73,7 @@ function addProgress(cookie: string, id: number, delta: number) {
 }
 
 async function waitForImport(): Promise<void> {
-  for (let i = 0; i < 50 && jobs.running(); i += 1) {
+  for (let i = 0; i < 50 && jobs.running('import'); i += 1) {
     await new Promise((r) => setImmediate(r))
   }
 }
