@@ -163,6 +163,26 @@ pub mod title {
         "It may have been deleted from another tab. The rest of your library is still here.";
     pub const TO_LIBRARY: &str = "Back to library";
 
+    pub mod units {
+        pub const FAILED: &str = "Couldn't load the list.";
+
+        pub fn number(number: i64) -> String {
+            format!("#{number}")
+        }
+
+        pub fn runtime(minutes: i64) -> String {
+            format!("{minutes}m")
+        }
+
+        pub fn mark(number: i64) -> String {
+            format!("Mark #{number} watched")
+        }
+
+        pub fn watched(done: i64, total: i64) -> String {
+            format!("{done} / {total} watched")
+        }
+    }
+
     pub fn from(provider: &str) -> String {
         format!("From {provider}")
     }

@@ -36,8 +36,12 @@ fn start(dir: &Path) -> Backend {
 }
 
 fn open(backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
+    open_at(size(px(1280.), px(800.)), backend, cx)
+}
+
+fn open_at(at: Size<Pixels>, backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
     let client = Client::new(&backend.origin(), &backend.data_dir);
-    let window = cx.open_window(size(px(1280.), px(800.)), |window, cx| {
+    let window = cx.open_window(at, |window, cx| {
         let view = cx.new(|cx| Watchpile::new(client, window, cx));
         Root::new(view, window, cx)
     });
@@ -671,6 +675,103 @@ fn a_title_removed_from_its_own_screen_goes_back_to_the_list(cx: &mut TestAppCon
     update(window, cx, |window, _| {
         assert!(window.try_find("to-library").is_none());
         assert!(window.try_find(("entry", berserk)).is_none());
+    });
+    backend.close().unwrap();
+}
+
+/// O TMDB, respondendo daqui: o que `answer` disser para cada caminho, e 404 no
+/// resto.
+fn fake_tmdb(dir: &TempDir, answer: impl Fn(&str) -> Option<serde_json::Value> + Send + 'static) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(&stream).lines().map_while(Result::ok);
+            let request: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let path = request[0].split([' ', '?']).nth(1).unwrap();
+            let (status, body) = match answer(path) {
+                Some(body) => ("200 OK", body.to_string()),
+                None => ("404 Not Found", "{}".to_owned()),
+            };
+            let length = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
+                 content-length: {length}\r\nconnection: close\r\n\r\n{body}"
+            )
+            .unwrap();
+        }
+    });
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute(
+            r#"UPDATE providers SET base_url = ?1, auth = '{"style":"none"}' WHERE slug = 'tmdb'"#,
+            [format!("http://{address}")],
+        )
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn marks_episodes_season_by_season(cx: &mut TestAppContext) {
+    let dir = TempDir::new("units");
+    let (backend, client) = signed_in(&dir, cx);
+    fake_tmdb(&dir, |path| {
+        let episodes = |count: i64| {
+            let episode = |n| json!({ "episode_number": n, "name": format!("Episode {n}") });
+            json!({ "episodes": (1..=count).map(episode).collect::<Vec<_>>() })
+        };
+        match path {
+            "/tv/7" => Some(json!({
+                "id": 7,
+                "name": "The Show",
+                "number_of_episodes": 5,
+                "overview": "Two seasons and a special.",
+                "seasons": [
+                    { "season_number": 0, "name": "Specials", "episode_count": 1 },
+                    { "season_number": 1, "name": "Season 1", "episode_count": 3 },
+                    { "season_number": 2, "name": "Season 2", "episode_count": 2 },
+                ],
+            })),
+            "/tv/7/season/0" => Some(episodes(1)),
+            "/tv/7/season/1" => Some(episodes(3)),
+            "/tv/7/season/2" => Some(episodes(2)),
+            _ => None,
+        }
+    });
+    let id = client
+        .add_entry(json!({
+            "mediaType": "tv",
+            "title": "The Show",
+            "source": { "provider": "tmdb", "externalId": "7" },
+        }))
+        .unwrap()
+        .id;
+    let progress = || client.entry(id).unwrap().progress;
+    // Alta o bastante para a temporada inteira: só se desenha o que aparece.
+    let window = open_at(size(px(1280.), px(1600.)), &backend, cx);
+    update(window, cx, |window, cx| {
+        window.click(("open", id as usize), cx)
+    });
+    update(window, cx, |window, cx| {
+        // Abre na primeira temporada, e não nos especiais.
+        assert!(window.try_find(("mark", 3usize)).is_some());
+        window.click(("mark", 2usize), cx);
+    });
+    assert_eq!(progress(), 2);
+    update(window, cx, |window, cx| window.click(("group", 2usize), cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("mark", 3usize)).is_none());
+        // O primeiro da segunda temporada é o quarto da série.
+        window.click(("mark", 1usize), cx);
+    });
+    assert_eq!(progress(), 4);
+    update(window, cx, |window, cx| window.click(("group", 0usize), cx));
+    update(window, cx, |window, _| {
+        // Especial não entra na conta, então não há o que marcar.
+        assert!(window.try_find(("mark", 1usize)).is_none());
+        assert!(window.try_find("units-error").is_none());
     });
     backend.close().unwrap();
 }

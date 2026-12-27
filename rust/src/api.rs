@@ -8,9 +8,12 @@ pub use crate::{
         media_types::MediaType,
         piles::Pile,
         preferences::Visibility,
-        providers::detail::Reason,
+        providers::{
+            detail::Reason,
+            units::{Group, Unit},
+        },
         setup,
-        titles::Details,
+        titles::{Details, Units},
     },
     session::User,
 };

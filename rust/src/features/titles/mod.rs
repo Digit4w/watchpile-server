@@ -276,9 +276,9 @@ pub async fn of_entry(
     Ok(Json(resolve(&app, title, provider, Some(id)).await?))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Units {
-    units: Vec<Unit>,
+    pub units: Vec<Unit>,
 }
 
 async fn units_of(app: &App, title: Title, group: Option<i64>) -> Result<Json<Units>, Error> {

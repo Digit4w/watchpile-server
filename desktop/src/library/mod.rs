@@ -355,9 +355,12 @@ impl Library {
         let cover = grid.map_or(size(px(36.), px(54.)), |grid| grid.card);
         self.covers.update(cx, |covers, cx| {
             if self.view == ViewMode::CompactList {
-                covers.hold(&[], cover, window, cx);
+                covers.hold([], cover, window, cx);
             } else if !measuring {
-                covers.hold(visible, cover, window, cx);
+                let art = visible
+                    .iter()
+                    .filter_map(|entry| Some((entry.id, entry.art.as_deref()?)));
+                covers.hold(art, cover, window, cx);
             }
         });
 
@@ -461,7 +464,7 @@ impl Render for Library {
         let listing = rows > 0 && !self.failed;
         if !listing {
             self.covers.update(cx, |covers, cx| {
-                covers.hold(&[], Size::default(), window, cx);
+                covers.hold([], Size::default(), window, cx);
             });
         }
         let width = window.viewport_size().width;
