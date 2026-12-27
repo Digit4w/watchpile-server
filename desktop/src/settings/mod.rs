@@ -5,6 +5,7 @@ mod account;
 mod export;
 mod media_types;
 mod preferences;
+mod providers;
 mod storage;
 
 use crate::assets::icon;
@@ -12,18 +13,21 @@ use crate::client::{Client, Failure};
 use crate::copy::{error, settings as copy};
 use crate::shell::SIDEBAR;
 use crate::theme::ActivePalette as _;
-use crate::widgets::{destination, notice, pressable};
+use crate::widgets::{destination, fine_print, notice, pressable};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use watchpile_server::api::User;
+use watchpile_server::api::{Obstacle, User};
 
 #[derive(Clone, Copy)]
 pub enum Event {
     Closed,
-    /// Mudou quais tipos se oferecem.
+    /// Mudou quais tipos se oferecem, ou quem os serve.
     Retyped,
+    /// Um provedor ganhou ou perdeu uma chave.
+    Configured,
     /// Não sobrou obra nenhuma.
     Emptied,
     LogOut,
@@ -31,19 +35,20 @@ pub enum Event {
 }
 
 /// Só entra aqui a seção que já existe neste app.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Section {
     Account,
     Preferences,
     Export,
     MediaTypes,
+    Providers,
     Storage,
     About,
 }
 
 const YOU: &[Section] = &[Section::Account, Section::Preferences, Section::Export];
 /// O que é do servidor, e só o admin vê.
-const INSTANCE: &[Section] = &[Section::MediaTypes, Section::Storage];
+const INSTANCE: &[Section] = &[Section::MediaTypes, Section::Providers, Section::Storage];
 
 impl Section {
     fn icon(self) -> &'static str {
@@ -52,9 +57,19 @@ impl Section {
             Self::Preferences => "icons/sliders-horizontal.svg",
             Self::Export => "icons/upload.svg",
             Self::MediaTypes => "icons/shapes.svg",
+            Self::Providers => "icons/share-2.svg",
             Self::Storage => "icons/hard-drive.svg",
             Self::About => "icons/info.svg",
         }
+    }
+}
+
+/// Onde o admin resolve o que impediu uma busca. O que se espera passar não tem onde.
+pub fn remedy(obstacle: Obstacle) -> Option<Section> {
+    match obstacle {
+        Obstacle::NoProvider => Some(Section::MediaTypes),
+        Obstacle::NotConfigured | Obstacle::ProviderRefused => Some(Section::Providers),
+        _ => None,
     }
 }
 
@@ -76,6 +91,10 @@ pub struct Settings {
     client: Client,
     user: User,
     section: Section,
+    /// Onde abrir da próxima vez, quando quem mandou para cá já sabe.
+    next: Option<Section>,
+    /// Quantos provedores em uso pedem alguma coisa.
+    pending: usize,
     mounted: Vec<Mounted>,
     scroll: ScrollHandle,
 }
@@ -88,13 +107,41 @@ impl Settings {
             client,
             user,
             section: Section::Account,
+            next: None,
+            pending: 0,
             mounted: Vec::new(),
             scroll: ScrollHandle::new(),
         }
     }
 
+    pub fn aim(&mut self, section: Section) {
+        self.next = Some(section);
+    }
+
     pub fn open(&mut self, cx: &mut Context<Self>) {
-        self.show(Section::Account, cx);
+        let section = self.next.take().unwrap_or(Section::Account);
+        self.show(section, cx);
+        self.count(cx);
+    }
+
+    /// Sem resposta fica o número que já estava.
+    fn count(&self, cx: &mut Context<Self>) {
+        // Quem não é admin não tem como resolver.
+        if !self.user.is_admin {
+            return;
+        }
+        let client = self.client.clone();
+        let asking = cx.background_spawn(async move { client.provider_settings() });
+        cx.spawn(async move |this, cx| {
+            if let Ok(providers) = asking.await {
+                this.update(cx, |this, cx| {
+                    this.pending = providers::pending(&providers);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     fn show(&mut self, section: Section, cx: &mut Context<Self>) {
@@ -121,7 +168,12 @@ impl Settings {
                 section,
                 view: view.clone().into(),
                 load: Box::new(move |cx| panel.update(cx, |panel, cx| panel.load(cx))),
-                _listening: cx.subscribe(view, |_, _, event: &Event, cx| cx.emit(*event)),
+                _listening: cx.subscribe(view, |this, _, event: &Event, cx| {
+                    if matches!(event, Event::Retyped | Event::Configured) {
+                        this.count(cx);
+                    }
+                    cx.emit(*event);
+                }),
             }
         }
         let client = self.client.clone();
@@ -145,6 +197,9 @@ impl Settings {
                 &cx.new(|_| media_types::MediaTypes::new(client)),
                 cx,
             ),
+            Section::Providers => {
+                mounted(section, &cx.new(|_| providers::Providers::new(client)), cx)
+            }
             Section::Storage => mounted(section, &cx.new(|_| storage::Storage::new(client)), cx),
             Section::About => mounted(section, &cx.new(|_| about::About::new(client)), cx),
         }
@@ -152,7 +207,15 @@ impl Settings {
 
     fn item(&self, section: Section, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let label = copy::section(section);
-        destination(label, label, section.icon(), self.section == section, cx)
+        let on = self.section == section;
+        let pending =
+            Some(self.pending).filter(|count| section == Section::Providers && *count > 0);
+        destination(label, label, section.icon(), on, cx)
+            .when_some(pending, |this, count| {
+                this.aria_label(copy::pending(label, count))
+                    .child(div().flex_1())
+                    .child(badge(count, on, cx))
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.show(section, cx)))
     }
 
@@ -214,6 +277,31 @@ impl Settings {
                     .child(self.item(Section::About, cx)),
             )
     }
+}
+
+/// Quantas coisas a seção pede. Dentro dela a cor não tem mais a quem chamar, e o número
+/// fica.
+fn badge(count: usize, on: bool, cx: &App) -> Div {
+    let palette = cx.palette();
+    div()
+        .h_5()
+        .min_w_5()
+        .px_1p5()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(if on {
+            palette.surface.opacity(0.2)
+        } else {
+            palette.warning
+        })
+        .text_size(px(11.))
+        .line_height(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(palette.surface)
+        .child(count.to_string())
 }
 
 impl Render for Settings {
@@ -351,6 +439,48 @@ fn status<T: Into<SharedString>>(id: &'static str, text: T, cx: &App) -> impl In
         .test_support()
 }
 
+/// A largura das folhas que uma linha abre.
+const SHEET: Pixels = px(352.);
+
+/// O que uma folha diz antes dos campos.
+fn intro(body: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_size(px(14.))
+        .text_color(cx.palette().muted)
+        .child(body.into())
+}
+
+fn toggle(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    body: Option<&'static str>,
+    on: bool,
+    cx: &App,
+    change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> Div {
+    let label = label.into();
+    div()
+        .flex()
+        .items_start()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(div().text_size(px(14.)).child(label.clone()))
+                .children(body.map(|body| fine_print(body, cx))),
+        )
+        .child(
+            Switch::new(id)
+                .accessibility_label(label)
+                .checked(on)
+                .on_click(change),
+        )
+}
+
 /// A seção que não se pôde ler.
 fn unreadable<V: Panel>(cx: &mut Context<V>) -> Div {
     let outline = cx.palette().danger.opacity(0.4);
@@ -366,5 +496,22 @@ fn unreadable<V: Panel>(cx: &mut Context<V>) -> Div {
 fn signed_out<V: Panel>(failure: &Failure, cx: &mut Context<V>) {
     if matches!(failure, Failure::Refused(401)) {
         cx.emit(Event::SignedOut);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Obstacle, Section, remedy};
+
+    #[test]
+    fn only_what_can_be_solved_has_somewhere_to_go() {
+        use Obstacle::*;
+        assert_eq!(remedy(NoProvider), Some(Section::MediaTypes));
+        for obstacle in [NotConfigured, ProviderRefused] {
+            assert_eq!(remedy(obstacle), Some(Section::Providers));
+        }
+        for obstacle in [ProviderDown, RateLimited, Unreachable] {
+            assert_eq!(remedy(obstacle), None);
+        }
     }
 }

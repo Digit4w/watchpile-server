@@ -10,6 +10,7 @@ use crate::library::form::{self, Subject};
 use crate::library::piles::PilePicker;
 use crate::library::shelf::Vocabulary;
 use crate::prefs::Prefs;
+use crate::settings::Section;
 use crate::shell::SIDEBAR;
 use crate::theme::ActivePalette as _;
 use crate::widgets::{TYPING, patiently};
@@ -32,6 +33,8 @@ pub enum Event {
     Added,
     /// Procurar isto na biblioteca, ou só ir até ela.
     Library(String),
+    /// Ir resolver nas configurações.
+    SetUp(Section),
     SignedOut,
 }
 
@@ -44,6 +47,7 @@ struct Query {
 
 pub struct Search {
     client: Client,
+    is_admin: bool,
     term: Entity<InputState>,
     /// O que o campo diz que procura.
     prompt: String,
@@ -69,7 +73,12 @@ pub struct Search {
 impl EventEmitter<Event> for Search {}
 
 impl Search {
-    pub fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        client: Client,
+        is_admin: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let term = cx.new(|cx| InputState::new(window, cx));
         let covers = cx.new(|_| Covers::new(client.clone()));
         let subscriptions = [
@@ -83,6 +92,7 @@ impl Search {
         ];
         Self {
             client,
+            is_admin,
             term,
             prompt: String::new(),
             vocabulary: Vocabulary::default(),

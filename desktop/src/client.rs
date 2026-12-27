@@ -11,9 +11,9 @@ use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
     Audience, Cleared, Credentials, Details, Entry, History, Link, MediaType, Meta, Notifications,
-    Pile, PileSort, PileWithDetails, ProviderName, Reason, Refusal, Relation, Results,
-    SearchSources, Sort, Status, Storage, Template, Unit, Units, Unread, User, Visibility, Widget,
-    encode, setup,
+    Pile, PileSort, PileWithDetails, Probed, Provider, ProviderName, Reason, Refusal, Relation,
+    Results, SearchSources, Sort, Status, Storage, Template, Unit, Units, Unread, User, Visibility,
+    Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -427,6 +427,22 @@ impl Client {
 
     pub fn providers(&self) -> Result<Vec<ProviderName>> {
         self.get("/api/providers")
+    }
+
+    /// Os mesmos, com o que cada um precisa e o que já tem.
+    pub fn provider_settings(&self) -> Result<Vec<Provider>> {
+        self.get("/api/providers")
+    }
+
+    /// O que não vai fica como estava. Credencial vazia é apagada.
+    pub fn configure_provider(&self, slug: &str, changes: Value) -> Result<Provider> {
+        read(self.patch(&format!("/api/providers/{}", encode(slug)), changes)?)
+    }
+
+    /// Pergunta ao provedor se estas credenciais servem, sem guardá-las.
+    pub fn test_provider(&self, slug: &str, credentials: Value) -> Result<Probed> {
+        let path = format!("/api/providers/{}/test", encode(slug));
+        read(self.post(&path, json!({ "credentials": credentials }))?)
     }
 
     pub fn search(&self, media_type: &str, term: &str, provider: &str) -> Result<Results> {

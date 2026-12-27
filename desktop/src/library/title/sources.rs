@@ -4,6 +4,7 @@ use super::link::{self, LinkSheet};
 use super::parts::rail;
 use crate::client::{Client, Failure};
 use crate::copy::title::sources as copy;
+use crate::settings::Section;
 use crate::theme::ActivePalette as _;
 use crate::widgets::pressable;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -19,6 +20,8 @@ pub enum Event {
     Moved,
     /// Outra obra da biblioteca, que já tem o vínculo que se queria.
     Owned(Box<Entry>),
+    /// Ir resolver nas configurações.
+    SetUp(Section),
     SignedOut,
 }
 
@@ -32,6 +35,7 @@ enum View {
 
 pub struct Sources {
     client: Client,
+    is_admin: bool,
     entry: Entry,
     info: Option<MediaType>,
     /// `None` até o servidor responder.
@@ -52,12 +56,14 @@ fn effective(links: &[Link]) -> Option<&str> {
 impl Sources {
     pub fn new(
         client: Client,
+        is_admin: bool,
         entry: Entry,
         info: Option<MediaType>,
         cx: &mut Context<Self>,
     ) -> Self {
         let this = Self {
             client,
+            is_admin,
             entry,
             info,
             links: None,
@@ -140,6 +146,7 @@ impl Sources {
         let linked = links.iter().map(|link| link.provider.slug.clone());
         let sheet = LinkSheet::open(
             self.client.clone(),
+            self.is_admin,
             &self.entry,
             self.info.as_ref(),
             linked.collect(),
@@ -149,6 +156,7 @@ impl Sources {
         cx.subscribe(&sheet, |this, _, event, cx| match event {
             link::Event::Linked => this.load(cx),
             link::Event::Owned(entry) => cx.emit(Event::Owned(entry.clone())),
+            link::Event::SetUp(section) => cx.emit(Event::SetUp(*section)),
             link::Event::SignedOut => cx.emit(Event::SignedOut),
         })
         .detach();

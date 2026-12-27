@@ -4,7 +4,7 @@ mod icons;
 mod serving;
 mod templates;
 
-use super::{Event, Panel, Section, header, signed_out, unreadable};
+use super::{Event, Panel, SHEET, Section, header, intro, signed_out, toggle, unreadable};
 use crate::assets::icon;
 use crate::client::{Client, Result};
 use crate::copy::settings::media_types as copy;
@@ -178,14 +178,4 @@ impl Render for MediaTypes {
             .collect();
         page.child(div().mx(px(-12.)).children(rows))
     }
-}
-
-/// O que as folhas daqui têm em comum.
-const SHEET: Pixels = px(352.);
-
-fn intro(body: &'static str, cx: &App) -> Div {
-    div()
-        .text_size(px(14.))
-        .text_color(cx.palette().muted)
-        .child(body)
 }

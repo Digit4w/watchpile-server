@@ -12,8 +12,11 @@ pub use crate::{
         piles::{Pile, PileWithDetails, Preview, Sort as PileSort},
         preferences::{SearchSources, Visibility},
         providers::{
+            credentials::{Source as CredentialSource, variable as credential_variable},
+            definition::OptionSpec,
             detail::{Reason, Relation},
             fields::encode,
+            routes::{CredentialState, Outcome as Probed, Public as Provider},
             search::Found,
             units::{Group, Unit},
         },

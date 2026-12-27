@@ -15,6 +15,7 @@ use super::piles::PilePicker;
 use crate::art::Covers;
 use crate::client::{Client, Failure, Result, Source};
 use crate::copy::title as copy;
+use crate::settings::Section;
 use catalog::{Catalog, Mine};
 pub use found::Found;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
@@ -48,6 +49,8 @@ pub enum Event {
     Related(Box<Relation>),
     /// Outra obra da biblioteca.
     Owned(Box<Entry>),
+    /// Ir resolver nas configurações.
+    SetUp(Section),
     SignedOut,
 }
 
@@ -119,6 +122,7 @@ impl EventEmitter<Event> for Title {}
 impl Title {
     pub fn new(
         client: Client,
+        is_admin: bool,
         entry: Entry,
         types: Vec<MediaType>,
         window: &mut Window,
@@ -135,7 +139,8 @@ impl Title {
             window,
             cx,
         );
-        let sources = cx.new(|cx| Sources::new(client.clone(), entry.clone(), info.cloned(), cx));
+        let sources =
+            cx.new(|cx| Sources::new(client.clone(), is_admin, entry.clone(), info.cloned(), cx));
         let piles = cx.new(|cx| PilePicker::field(client.clone(), Some(entry.id), window, cx));
         let digits = |cx: &mut Context<Self>, window: &mut Window, hint: &'static str| {
             cx.new(|cx| {
@@ -166,6 +171,7 @@ impl Title {
                 sources::Event::Preview(link) => this.look(link.clone(), window, cx),
                 sources::Event::Moved => this.moved(window, cx),
                 sources::Event::Owned(entry) => cx.emit(Event::Owned(entry.clone())),
+                sources::Event::SetUp(section) => cx.emit(Event::SetUp(*section)),
                 sources::Event::SignedOut => cx.emit(Event::SignedOut),
             }),
             cx.subscribe_in(&notes, window, |this, _, event: &InputEvent, window, cx| {

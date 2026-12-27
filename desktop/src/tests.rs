@@ -1626,6 +1626,7 @@ fn says_why_a_title_cannot_be_linked(cx: &mut TestAppContext) {
     update(window, cx, |window, cx| window.click("link-provider", cx));
     update(window, cx, |window, cx| {
         assert!(window.try_find("link-refusal").is_some());
+        assert_eq!(told(window, "set-up"), "Open providers");
         window.click("search-again", cx);
     });
     update(window, cx, |window, _| {
@@ -1642,6 +1643,16 @@ fn says_why_a_title_cannot_be_linked(cx: &mut TestAppContext) {
     update(window, cx, |window, _| {
         assert!(window.try_find("link-search").is_none());
         assert!(window.try_find("link-refusal").is_some());
+    });
+
+    // O admin sai dali para onde se resolve.
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "set-up"), "Open media types");
+        window.click("set-up", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("link-refusal").is_none());
+        assert_eq!(window.find("Media types").selected(), Some(true));
     });
 }
 
@@ -2191,6 +2202,7 @@ fn says_why_there_was_nowhere_to_search(cx: &mut TestAppContext) {
     scope("scope-book", cx);
     update(window, cx, |window, cx| {
         assert_eq!(notice(window), "No source for Books");
+        assert_eq!(told(window, "set-up"), "Open media types");
         assert!(window.try_find("search-again").is_none());
         window.click("add-by-hand", cx);
     });
@@ -2206,6 +2218,7 @@ fn says_why_there_was_nowhere_to_search(cx: &mut TestAppContext) {
     look_up("show", window, cx);
     update(window, cx, |window, _| {
         assert_eq!(notice(window), "This source needs a key");
+        assert_eq!(told(window, "set-up"), "Open providers");
         assert!(window.try_find("search-again").is_none());
         assert!(window.try_find("add-by-hand").is_some());
     });
@@ -2225,8 +2238,31 @@ fn says_why_there_was_nowhere_to_search(cx: &mut TestAppContext) {
         window.click("nav-search", cx);
     });
     // O que se procurava continua lá.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("search-again").is_some());
+        window.click("set-up", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("Providers").selected(), Some(true));
+        window.click("leave-settings", cx);
+    });
+    // Quem entra nas configurações por conta própria começa do começo.
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(window.find("Account").selected(), Some(true));
+    });
+
+    // Quem não é admin não tem para onde ir.
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute("UPDATE users SET is_admin = 0", [])
+        .unwrap();
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click("nav-search", cx));
+    look_up("show", window, cx);
     update(window, cx, |window, _| {
         assert!(window.try_find("search-again").is_some());
+        assert!(window.try_find("set-up").is_none());
     });
     backend.close().unwrap();
 }
@@ -2355,6 +2391,209 @@ fn keeps_what_happened_in_the_bell(cx: &mut TestAppContext) {
         assert_eq!(bell(window), "Notifications, 1 unread");
     });
     assert_eq!(client.unread().unwrap().count, 1);
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn leads_from_a_warning_to_where_it_is_solved(cx: &mut TestAppContext) {
+    let dir = TempDir::new("warning");
+    let (backend, client) = signed_in(&dir, cx);
+    only_tmdb(&dir);
+    fake_tmdb(&dir, |_| Some(json!({})));
+    client.unread().unwrap();
+    let warning = client.notifications(None, None).unwrap().notifications[0].id as usize;
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+
+    update(window, cx, |window, cx| window.click("bell", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(
+            window.find(("set-up", warning)).label(),
+            Some("Open providers")
+        );
+        window.click(("set-up", warning), cx);
+    });
+    // Resolvida a condição, o aviso sai do sino sem ninguém o dispensar.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("set-up", warning)).is_none());
+        let index = provider(window, "TMDB");
+        window.click(("provider", index), cx);
+    });
+    update(window, cx, |window, cx| {
+        window.input("chave-inventada", cx);
+        window.click("save-provider", cx);
+    });
+    update(window, cx, |window, cx| window.click("leave-settings", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "bell"), "Notifications");
+        window.click("bell", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("notification", warning)).is_none());
+        window.click("see-all", cx);
+    });
+    // O histórico guarda o que aconteceu, com o mesmo caminho.
+    update(window, cx, |window, cx| {
+        window.click(("set-up", warning), cx)
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(window.find("Providers").selected(), Some(true));
+    });
+    backend.close().unwrap();
+}
+
+/// Só o TMDB serve algum tipo, e ainda não tem chave.
+fn only_tmdb(dir: &TempDir) {
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute(
+            "DELETE FROM media_type_providers WHERE provider_slug <> 'tmdb'",
+            [],
+        )
+        .unwrap();
+}
+
+/// A linha de um provedor, pelo começo do que ela diz.
+fn provider(window: &Window, name: &str) -> usize {
+    let starts = |index: usize| {
+        let row = window.find(("provider", index));
+        row.label().is_some_and(|label| label.starts_with(name))
+    };
+    (0..).find(|index| starts(*index)).unwrap()
+}
+
+#[gpui_kit::test]
+fn gives_a_provider_its_key_and_takes_it_back(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = TempDir::new("providers");
+    let (backend, client) = signed_in(&dir, cx);
+    only_tmdb(&dir);
+    let up = std::sync::Arc::new(AtomicBool::new(false));
+    let answers = up.clone();
+    fake_tmdb(&dir, move |_| {
+        answers.load(Ordering::SeqCst).then(|| json!({}))
+    });
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute(
+            r#"UPDATE providers
+                  SET auth = '{"style":"query-key","param":"api_key","credential":"api_key"}'
+                WHERE slug = 'tmdb'"#,
+            [],
+        )
+        .unwrap();
+    client.unread().unwrap();
+    let tmdb = || {
+        let mut all = client.provider_settings().unwrap().into_iter();
+        all.find(|one| one.slug == "tmdb").unwrap()
+    };
+    let label = |window: &Window, index: usize| {
+        let row = window.find(("provider", index));
+        row.label().unwrap().to_owned()
+    };
+    let key = ("credential", 0usize);
+    let window = open_app(size(px(1280.), px(2000.)), &backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "bell"), "Notifications, 1 unread");
+        window.click("nav-settings", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "Providers"), "Providers, 1 needs attention");
+        window.click("Providers", cx);
+    });
+    let mut row = 0;
+    update(window, cx, |window, cx| {
+        row = provider(window, "TMDB");
+        assert!(label(window, row).starts_with("TMDB, Missing "));
+        // Sem chave também, mas ninguém o usa.
+        assert!(label(window, provider(window, "IGDB")).contains(" and "));
+        window.click(("provider", row), cx);
+    });
+
+    // O teste vale para o que está escrito, sem gravar.
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(key).placeholder(), Some("Paste your key"));
+        assert!(window.try_find(("remove-credential", 0usize)).is_none());
+        window.click("test-provider", cx);
+    });
+    update(window, cx, |window, cx| {
+        let why = "TMDB needs its API key before it can be reached.";
+        assert_eq!(told(window, "connection"), why);
+        window.click(key, cx);
+        window.input("chave-inventada", cx);
+    });
+    update(window, cx, |window, cx| window.click("test-provider", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(
+            told(window, "connection"),
+            "TMDB refused the request (404)."
+        );
+        up.store(true, Ordering::SeqCst);
+        window.input("-2", cx);
+    });
+    // A resposta era sobre a chave de antes.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("connection").is_none());
+        window.click("test-provider", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "connection"), "TMDB answered.");
+        assert!(!tmdb().ready);
+        window.click("save-provider", cx);
+    });
+    assert!(tmdb().ready);
+    update(window, cx, |window, cx| {
+        assert_eq!(label(window, row), "TMDB");
+        assert_eq!(told(window, "Providers"), "Providers");
+        window.click("leave-settings", cx);
+    });
+    // O aviso de que faltava a chave também se foi.
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "bell"), "Notifications");
+        window.click("nav-settings", cx);
+    });
+    update(window, cx, |window, cx| window.click("Providers", cx));
+    update(window, cx, |window, cx| window.click(("provider", row), cx));
+
+    // Mexer numa opção não toca na chave, que a tela não tem como mandar de volta.
+    let before = tmdb();
+    let flag = before.options.iter().position(|one| one.kind == "boolean");
+    let text = before.options.iter().position(|one| one.kind == "string");
+    let (flag, text) = (flag.unwrap(), text.unwrap());
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(key).value(), Some(""));
+        assert_eq!(window.find(key).placeholder(), Some("…da-2"));
+        window.click(("option", flag), cx);
+    });
+    update(window, cx, |window, cx| {
+        retype(("option", text), "pt-BR", window, cx);
+    });
+    let after = tmdb();
+    let value = |of: &watchpile_server::api::Provider, index: usize| {
+        of.option_values[&of.options[index].key].clone()
+    };
+    assert_eq!(value(&after, text), json!("pt-BR"));
+    assert_ne!(value(&after, flag), value(&before, flag));
+    assert!(after.ready);
+
+    // Tirar a chave espera o Save, e dá para voltar atrás.
+    let removal = ("remove-credential", 0usize);
+    update(window, cx, |window, cx| window.click(("provider", row), cx));
+    update(window, cx, |window, cx| window.click(removal, cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(removal).label(), Some("Undo"));
+        window.click(removal, cx);
+    });
+    update(window, cx, |window, cx| window.click("save-provider", cx));
+    assert!(tmdb().ready);
+    update(window, cx, |window, cx| window.click(("provider", row), cx));
+    update(window, cx, |window, cx| window.click(removal, cx));
+    update(window, cx, |window, cx| window.click("save-provider", cx));
+    assert!(!tmdb().ready);
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "Providers"), "Providers, 1 needs attention");
+    });
     backend.close().unwrap();
 }
 

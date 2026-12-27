@@ -20,6 +20,7 @@ pub struct Palette {
     /// O texto sobre `danger`.
     pub danger_ink: Hsla,
     pub warning: Hsla,
+    pub success: Hsla,
     pub accent: Hsla,
     pub glass: Hsla,
 }
@@ -111,6 +112,7 @@ pub fn init(cx: &mut App) {
         danger: token("danger"),
         danger_ink: token("danger-ink"),
         warning: token("warning"),
+        success: token("success"),
         accent: token("accent"),
         glass: token("glass"),
     };

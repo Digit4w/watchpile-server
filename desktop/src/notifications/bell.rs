@@ -275,7 +275,14 @@ impl Bell {
                 window.focus(&this.panel, cx);
                 this.dismiss(id, cx);
             });
-            row(one, On::Panel, dismiss, cx)
+            let bell = cx.entity();
+            let set_up = move |section, _: &mut Window, cx: &mut App| {
+                bell.update(cx, |this, cx| {
+                    this.set_open(false, cx);
+                    cx.emit(Event::SetUp(section));
+                });
+            };
+            row(one, On::Panel, set_up, dismiss, cx)
         });
         let rows: Vec<_> = rows.collect();
         div()

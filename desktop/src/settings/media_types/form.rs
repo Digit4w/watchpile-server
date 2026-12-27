@@ -1,14 +1,13 @@
 //! A folha de um tipo. O que é texto fica por idioma, e o resto embaixo da divisória.
 use super::icons::IconPicker;
 use super::serving::Serving;
-use super::{SHEET, Template, intro};
+use super::{SHEET, Template, intro, toggle};
 use crate::client::{Client, Result};
 use crate::copy::{entry::CANCEL, settings::media_types as copy, setup::LANGUAGES};
 use crate::theme::ActivePalette as _;
 use crate::widgets::{field, field_error, fine_print, segment, segments};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -361,36 +360,6 @@ impl TypeForm {
     }
 }
 
-fn toggle(
-    id: &'static str,
-    label: &'static str,
-    body: &'static str,
-    on: bool,
-    cx: &App,
-    change: impl Fn(&bool, &mut Window, &mut App) + 'static,
-) -> Div {
-    div()
-        .flex()
-        .items_start()
-        .gap_3()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(div().text_size(px(14.)).child(label))
-                .child(fine_print(body, cx)),
-        )
-        .child(
-            Switch::new(id)
-                .accessibility_label(label)
-                .checked(on)
-                .on_click(change),
-        )
-}
-
 impl Render for TypeForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let line = cx.palette().line;
@@ -414,7 +383,7 @@ impl Render for TypeForm {
                     .child(toggle(
                         "counts-progress",
                         copy::COUNTS,
-                        copy::counts(counts),
+                        Some(copy::counts(counts)),
                         counts,
                         cx,
                         cx.listener(|this, on: &bool, _, cx| {
@@ -425,7 +394,7 @@ impl Render for TypeForm {
                     .child(toggle(
                         "tracks-time",
                         copy::TIMES,
-                        copy::times(times),
+                        Some(copy::times(times)),
                         times,
                         cx,
                         cx.listener(|this, on: &bool, _, cx| {
