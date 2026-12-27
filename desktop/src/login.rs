@@ -1,18 +1,18 @@
 //! Entrar, ou criar a primeira conta de uma instalação nova.
-use crate::assets::icon;
 use crate::client::{Client, Failure};
 use crate::copy::login as copy;
-use crate::theme::{ActivePalette as _, RADIUS_LG, RADIUS_MD};
+use crate::theme::ActivePalette as _;
+use crate::widgets::{alert, panel};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use watchpile_server::api::{Credentials, User};
+use watchpile_server::api::Credentials;
 
 const PASSWORD_MIN: usize = 8;
 
-pub struct LoggedIn(pub User);
+pub struct LoggedIn;
 
 pub struct Login {
     client: Client,
@@ -92,7 +92,7 @@ impl Login {
             this.update(cx, |this, cx| {
                 this.sending = false;
                 match entered {
-                    Ok(user) => cx.emit(LoggedIn(user)),
+                    Ok(_) => cx.emit(LoggedIn),
                     // 400 é a senha curta demais para ser de alguém.
                     Err(Failure::Refused(400 | 401)) => this.error = Some(copy::INVALID),
                     Err(_) => this.error = Some(copy::BROKEN),
@@ -130,54 +130,8 @@ impl Render for Login {
             .items_center()
             .justify_center()
             .child(
-                div()
-                    .w(px(384.))
-                    .p_8()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .rounded(RADIUS_LG)
-                    .border_1()
-                    .border_color(palette.line)
-                    .bg(palette.card)
-                    .child(
-                        div()
-                            .mb_4()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap_3()
-                            .text_center()
-                            .child(icon("brand.svg", 40., palette.accent))
-                            .child(
-                                div()
-                                    .text_size(px(18.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(text.title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(14.))
-                                    .text_color(palette.muted)
-                                    .child(text.subtitle),
-                            ),
-                    )
-                    .children(self.error.map(|error| {
-                        div()
-                            .id("error")
-                            .role(Role::Alert)
-                            .aria_label(error)
-                            .px_3()
-                            .py_2()
-                            .rounded(RADIUS_MD)
-                            .border_1()
-                            .border_color(palette.danger.opacity(0.3))
-                            .bg(palette.danger.opacity(0.1))
-                            .text_size(px(14.))
-                            .text_color(palette.danger)
-                            .child(error)
-                            .test_support()
-                    }))
+                panel(px(384.), text.title, text.subtitle, cx)
+                    .children(self.error.map(|error| alert("error", error, cx)))
                     .child(field(
                         "username",
                         copy::USERNAME,
