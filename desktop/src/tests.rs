@@ -2837,6 +2837,350 @@ fn empties_one_cache_at_a_time(cx: &mut TestAppContext) {
     backend.close().unwrap();
 }
 
+/// Deixa o relógio correr até a tela dizer isto. Quem faz o trabalho é o servidor, no
+/// tempo dele.
+fn until(window: AnyWindowHandle, cx: &mut TestAppContext, said: impl Fn(&Window) -> bool) {
+    for _ in 0..400 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        let mut done = false;
+        update(window, cx, |window, _| done = said(window));
+        if done {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the screen never said it");
+}
+
+fn says(window: &Window, id: &'static str, text: &str) -> bool {
+    let said = window.try_find(id);
+    said.is_some_and(|said| said.label() == Some(text))
+}
+
+/// O app aberto na seção de importar.
+fn open_import(backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
+    let window = open_app(size(px(1280.), px(2400.)), backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Import", cx));
+    window
+}
+
+/// Escolhe este arquivo e o importa.
+fn import_file(window: AnyWindowHandle, file: &Path, cx: &mut TestAppContext) {
+    update(window, cx, |window, cx| window.click("pick-csv", cx));
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![file.to_owned()]));
+    cx.run_until_parked();
+    update(window, cx, |window, cx| window.click("import-csv", cx));
+}
+
+const CSV: &str = "media_type,title,status,progress,total,source,external_id\n";
+
+#[gpui_kit::test]
+fn brings_a_library_from_a_file(cx: &mut TestAppContext) {
+    let dir = TempDir::new("import");
+    let (backend, client) = signed_in(&dir, cx);
+    fake_tmdb(&dir, |_| None);
+    let titles = || {
+        client
+            .entries(&Filters::default(), Sort::default())
+            .unwrap()
+    };
+    let write = |name: &str, content: &str| {
+        let path = dir.0.join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    };
+    let window = open_import(&backend, cx);
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "csv-name"), "No file chosen");
+        assert!(window.try_find("import-result").is_none());
+        window.click("import-csv", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("import-error").is_none());
+    });
+
+    // O que nem chega a começar se diz na caixa do arquivo.
+    let empty = write("vazio.csv", " \n");
+    let heavy = dir.0.join("filme.mkv");
+    let film = std::fs::File::create(&heavy).unwrap();
+    film.set_len(20 * 1024 * 1024 + 1).unwrap();
+    for (file, why) in [
+        (&empty, "That file is empty."),
+        (&heavy, "That file is too large. The limit is 20 MB."),
+        (
+            &dir.0.join("nada.csv"),
+            "Couldn't read that file. Choose it again.",
+        ),
+    ] {
+        import_file(window, file, cx);
+        update(window, cx, |window, _| {
+            assert_eq!(told(window, "import-error"), why)
+        });
+    }
+
+    let list = write(
+        "lista.csv",
+        &format!(
+            "{CSV}movie,Duna,completed,1,1,tmdb,438631\n\
+             podcast,Café,watching,1,,,\n\
+             movie,Heat,sonho,,,,\n\
+             movie,Sicario,planned,,,,\n"
+        ),
+    );
+    import_file(window, &list, cx);
+    until(window, cx, |window| {
+        window.try_find("import-result").is_some()
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "csv-name"), "lista.csv");
+        assert_eq!(told(window, "import-result"), "Last import");
+        assert_eq!(told(window, "ADDED"), "2");
+        assert_eq!(told(window, "CAME IN WITHOUT A MATCH"), "1");
+        assert!(window.try_find("UPDATED").is_none());
+        assert!(window.try_find("ALREADY IN YOUR LIBRARY").is_none());
+        // Na ordem do arquivo, e não na de quem achou o problema.
+        let problem = |index: usize| window.find(("problem", index)).label().unwrap().to_owned();
+        assert!(problem(0).starts_with("Row 3: media_type “podcast”"));
+        assert!(problem(1).starts_with("Row 4: status “sonho”"));
+        assert!(window.try_find("problems-cut").is_none());
+    });
+    assert_eq!(titles().len(), 2);
+
+    // De novo: a regra escolhida decide o que acontece com o que já está lá.
+    let again = write(
+        "de-novo.csv",
+        &format!("{CSV}movie,Duna,watching,1,1,tmdb,438631\n"),
+    );
+    let status = || {
+        let titles = titles();
+        titles
+            .iter()
+            .find(|one| one.title == "Duna")
+            .unwrap()
+            .status
+    };
+    import_file(window, &again, cx);
+    until(window, cx, |window| {
+        says(window, "ALREADY IN YOUR LIBRARY", "1")
+    });
+    assert_eq!(status(), Status::Completed);
+    update(window, cx, |window, cx| {
+        assert_eq!(
+            told(window, "import-rule"),
+            "Nothing you already track changes."
+        );
+        window.click("overwrite", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(told(window, "import-rule").starts_with("Status and progress are replaced."));
+        window.click("import-csv", cx);
+    });
+    until(window, cx, |window| says(window, "UPDATED", "1"));
+    assert_eq!(status(), Status::Watching);
+
+    // O que não é um CSV nosso falha, e a tela diz por quê.
+    import_file(window, &write("outro.csv", "nome,nota\nDuna,9\n"), cx);
+    until(window, cx, |window| {
+        says(window, "import-result", "Import from Watchpile didn't run")
+    });
+    update(window, cx, |window, cx| {
+        assert!(told(window, "import-why").starts_with("That file isn't a Watchpile CSV."));
+        assert!(window.try_find("ADDED").is_none());
+        window.click("clear-history", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("import-result").is_none());
+        window.click("leave-settings", cx);
+    });
+    // A biblioteca já sabe, sem ninguém a recarregar.
+    update(window, cx, |window, cx| window.click("nav-library", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(count(window), "2 titles");
+        let unread = client.unread().unwrap().count;
+        assert_eq!(
+            told(window, "bell"),
+            format!("Notifications, {unread} unread")
+        );
+        window.click("bell", cx);
+    });
+    let failed = client.notifications(None, None).unwrap().notifications[0].id as usize;
+    update(window, cx, |window, cx| {
+        let shortcut = window.find(("set-up", failed));
+        assert_eq!(shortcut.label(), Some("Open import"));
+        window.click(("set-up", failed), cx);
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(window.find("Import").selected(), Some(true));
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn follows_the_artwork_of_what_came_in(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = TempDir::new("artwork");
+    let (backend, _client) = signed_in(&dir, cx);
+    let open = std::sync::Arc::new(AtomicBool::new(false));
+    let gate = open.clone();
+    let let_through = |now: bool| open.store(now, Ordering::SeqCst);
+    fake_tmdb(&dir, move |_| {
+        while !gate.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
+    });
+    let list = dir.0.join("lista.csv");
+    let rows = "movie,Duna,completed,1,1,tmdb,438631\nmovie,Heat,planned,,,tmdb,949\n";
+    std::fs::write(&list, format!("{CSV}{rows}")).unwrap();
+    let window = open_import(&backend, cx);
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("fill").label(), Some("Nothing missing"));
+        assert_eq!(window.find("fill").disabled(), Some(true));
+        window.click("refresh", cx);
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(
+            told(window, "import-error"),
+            "None of your titles are linked to a provider yet."
+        );
+    });
+
+    import_file(window, &list, cx);
+    // As obras entraram, e a arte continua sozinha.
+    until(window, cx, |window| {
+        says(window, "artwork", "Fetching artwork, 0 / 2")
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "reading"), "Reading your list, Done");
+        assert_eq!(told(window, "ADDED"), "2");
+        assert_eq!(window.find("fill").disabled(), Some(true));
+        assert!(window.try_find("filling").is_none());
+        window.click("stop-work", cx);
+    });
+    update(window, cx, |window, _| {
+        assert_eq!(window.find("stop-work").label(), Some("Stopping…"));
+        assert_eq!(window.find("stop-work").disabled(), Some(true));
+    });
+    let_through(true);
+    until(window, cx, |window| window.try_find("artwork").is_none());
+
+    // O que faltou se pede à parte, e se acompanha no lugar do botão.
+    let_through(false);
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("fill").label(), Some("Fill in 2 titles"));
+        window.click("fill", cx);
+    });
+    until(window, cx, |window| says(window, "filling", "0 / 2"));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("fill").is_none());
+        assert!(window.try_find("artwork").is_none());
+        window.click("stop-filling", cx);
+    });
+    let_through(true);
+    until(window, cx, |window| window.try_find("fill").is_some());
+
+    let_through(false);
+    update(window, cx, |window, cx| window.click("refresh", cx));
+    until(window, cx, |window| says(window, "refreshing", "0 / 2"));
+    let_through(true);
+    until(window, cx, |window| {
+        says(
+            window,
+            "refreshed",
+            "Nothing changed — your titles were already up to date.",
+        )
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn one_import_at_a_time(cx: &mut TestAppContext) {
+    let dir = TempDir::new("one-import");
+    let (backend, client) = signed_in(&dir, cx);
+    let database = rusqlite::Connection::open(dir.0.join("watchpile.db")).unwrap();
+    let job = |kind: &str, status: &str, total: Option<i64>| {
+        database
+            .execute(
+                "INSERT INTO import_jobs (user_id, kind, source, mode, status, total, processed)
+                 VALUES (1, ?1, 'mal', 'skip', ?2, ?3, 3)",
+                rusqlite::params![kind, status, total],
+            )
+            .unwrap();
+    };
+    let window = open_import(&backend, cx);
+    // Sem chave não há o que digitar, e o caminho para ela está ali.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("mal").is_none());
+        window.click("open-providers", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("Providers").selected(), Some(true));
+        window.click("Import", cx);
+    });
+    let key = json!({ "credentials": { "client_id": "inventado" } });
+    client.configure_provider("mal", key).unwrap();
+    update(window, cx, |window, cx| window.click("Import", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("open-providers").is_none());
+        assert_eq!(window.find("mal").disabled(), Some(true));
+        window.click("mal-username", cx);
+        window.input("  ", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("mal").disabled(), Some(true));
+        window.input("ana", cx);
+    });
+    update(window, cx, |window, _| {
+        assert_ne!(window.find("mal").disabled(), Some(true));
+        assert_eq!(window.find("anilist").disabled(), Some(true));
+    });
+
+    // Outro começou enquanto se digitava.
+    job("import", "running", Some(1_200));
+    update(window, cx, |window, cx| window.press("enter", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(
+            told(window, "import-error"),
+            "An import is already running on this server."
+        );
+        assert_eq!(told(window, "reading"), "Reading your list, 3 / 1,200");
+        assert_eq!(told(window, "artwork"), "Fetching artwork, Next");
+        assert!(told(window, "import-busy").starts_with("Your import is still running."));
+        for button in ["mal", "anilist", "import-csv"] {
+            assert_eq!(window.find(button).disabled(), Some(true));
+        }
+        assert!(window.try_find("import-result").is_none());
+        window.click("stop-work", cx);
+    });
+    let asked = "SELECT count(*) FROM import_jobs WHERE cancel_requested_at IS NOT NULL";
+    let asked = || database.query_row(asked, [], |row| row.get::<_, i64>(0));
+    assert_eq!(asked().unwrap(), 1);
+
+    // O app fechou no meio da arte: as obras estão todas lá.
+    database
+        .execute("UPDATE import_jobs SET status = 'cancelled'", [])
+        .unwrap();
+    job("enrich", "failed", Some(10));
+    until(window, cx, |window| {
+        says(window, "artwork", "Fetching artwork, Stopped at 3 / 10")
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("stop-work").is_none());
+        assert!(window.try_find("continue-artwork").is_some());
+        assert!(window.try_find("import-busy").is_none());
+        window.click("dismiss-work", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("artwork").is_none());
+        assert_eq!(told(window, "import-result"), "Last import");
+    });
+    backend.close().unwrap();
+}
+
 /// O app aberto na seção dos tipos, sem a animação das folhas.
 fn open_types(backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
     let window = open_app(size(px(1280.), px(2000.)), backend, cx);

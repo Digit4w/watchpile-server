@@ -3,6 +3,7 @@
 mod about;
 mod account;
 mod export;
+mod import;
 mod media_types;
 mod preferences;
 mod providers;
@@ -28,8 +29,12 @@ pub enum Event {
     Retyped,
     /// Um provedor ganhou ou perdeu uma chave.
     Configured,
+    /// Um trabalho do servidor mudou as obras.
+    Imported,
     /// Não sobrou obra nenhuma.
     Emptied,
+    /// O que falta aqui se resolve em outra seção.
+    Show(Section),
     LogOut,
     SignedOut,
 }
@@ -39,6 +44,7 @@ pub enum Event {
 pub enum Section {
     Account,
     Preferences,
+    Import,
     Export,
     MediaTypes,
     Providers,
@@ -46,7 +52,12 @@ pub enum Section {
     About,
 }
 
-const YOU: &[Section] = &[Section::Account, Section::Preferences, Section::Export];
+const YOU: &[Section] = &[
+    Section::Account,
+    Section::Preferences,
+    Section::Import,
+    Section::Export,
+];
 /// O que é do servidor, e só o admin vê.
 const INSTANCE: &[Section] = &[Section::MediaTypes, Section::Providers, Section::Storage];
 
@@ -55,6 +66,7 @@ impl Section {
         match self {
             Self::Account => "icons/user-round.svg",
             Self::Preferences => "icons/sliders-horizontal.svg",
+            Self::Import => "icons/download.svg",
             Self::Export => "icons/upload.svg",
             Self::MediaTypes => "icons/shapes.svg",
             Self::Providers => "icons/share-2.svg",
@@ -118,9 +130,9 @@ impl Settings {
         self.next = Some(section);
     }
 
-    pub fn open(&mut self, cx: &mut Context<Self>) {
+    pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let section = self.next.take().unwrap_or(Section::Account);
-        self.show(section, cx);
+        self.show(section, window, cx);
         self.count(cx);
     }
 
@@ -144,10 +156,10 @@ impl Settings {
         .detach();
     }
 
-    fn show(&mut self, section: Section, cx: &mut Context<Self>) {
+    fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         let known = self.mounted.iter().position(|open| open.section == section);
         let at = known.unwrap_or_else(|| {
-            let mounted = self.mount(section, cx);
+            let mounted = self.mount(section, window, cx);
             self.mounted.push(mounted);
             self.mounted.len() - 1
         });
@@ -157,10 +169,11 @@ impl Settings {
         cx.notify();
     }
 
-    fn mount(&self, section: Section, cx: &mut Context<Self>) -> Mounted {
+    fn mount(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) -> Mounted {
         fn mounted<V: Panel>(
             section: Section,
             view: &Entity<V>,
+            window: &mut Window,
             cx: &mut Context<Settings>,
         ) -> Mounted {
             let panel = view.clone();
@@ -168,9 +181,11 @@ impl Settings {
                 section,
                 view: view.clone().into(),
                 load: Box::new(move |cx| panel.update(cx, |panel, cx| panel.load(cx))),
-                _listening: cx.subscribe(view, |this, _, event: &Event, cx| {
-                    if matches!(event, Event::Retyped | Event::Configured) {
-                        this.count(cx);
+                _listening: cx.subscribe_in(view, window, |this, _, event, window, cx| {
+                    match event {
+                        Event::Show(section) => return this.show(*section, window, cx),
+                        Event::Retyped | Event::Configured => this.count(cx),
+                        _ => {}
                     }
                     cx.emit(*event);
                 }),
@@ -183,25 +198,45 @@ impl Settings {
                 mounted(
                     section,
                     &cx.new(|_| account::Account::new(client, user)),
+                    window,
                     cx,
                 )
             }
             Section::Preferences => mounted(
                 section,
                 &cx.new(|_| preferences::Preferences::new(client)),
+                window,
                 cx,
             ),
-            Section::Export => mounted(section, &cx.new(|_| export::Export::new(client)), cx),
+            Section::Import => {
+                let view = cx.new(|cx| import::Import::new(client, window, cx));
+                mounted(section, &view, window, cx)
+            }
+            Section::Export => mounted(
+                section,
+                &cx.new(|_| export::Export::new(client)),
+                window,
+                cx,
+            ),
             Section::MediaTypes => mounted(
                 section,
                 &cx.new(|_| media_types::MediaTypes::new(client)),
+                window,
                 cx,
             ),
-            Section::Providers => {
-                mounted(section, &cx.new(|_| providers::Providers::new(client)), cx)
-            }
-            Section::Storage => mounted(section, &cx.new(|_| storage::Storage::new(client)), cx),
-            Section::About => mounted(section, &cx.new(|_| about::About::new(client)), cx),
+            Section::Providers => mounted(
+                section,
+                &cx.new(|_| providers::Providers::new(client)),
+                window,
+                cx,
+            ),
+            Section::Storage => mounted(
+                section,
+                &cx.new(|_| storage::Storage::new(client)),
+                window,
+                cx,
+            ),
+            Section::About => mounted(section, &cx.new(|_| about::About::new(client)), window, cx),
         }
     }
 
@@ -216,7 +251,7 @@ impl Settings {
                     .child(div().flex_1())
                     .child(badge(count, on, cx))
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.show(section, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
     }
 
     fn column(&self, cx: &mut Context<Self>) -> Div {

@@ -6,6 +6,11 @@ pub use crate::{
         auth::Credentials,
         entries::{Entry, History, Link, Sort, Status},
         home_widgets::{Filter, Kind, Widget},
+        import::{
+            CSV_MAX_BYTES, SourceState as ImportSource, Status as ImportStatus,
+            apply::Problem as ImportProblem,
+            jobs::{Job as ImportJob, Mode as ImportMode},
+        },
         media_types::{ICONS, LocalizedName, MediaType, Names, Template},
         meta::Meta,
         notifications::{Audience, Notification, Page as Notifications, Unread},

@@ -167,11 +167,20 @@ impl Shell {
                     settings::Event::Configured => {
                         this.bell.update(cx, |bell, cx| bell.count(cx));
                     }
+                    settings::Event::Imported => {
+                        this.library.update(cx, |library, cx| library.restock(cx));
+                        if this.place == Place::Home {
+                            this.home.update(cx, |home, cx| home.load(cx));
+                        }
+                        this.bell.update(cx, |bell, cx| bell.count(cx));
+                    }
                     settings::Event::Emptied => {
                         this.library
                             .update(cx, |library, cx| library.look_for("", window, cx));
                         this.repin(cx);
                     }
+                    // As configurações o resolvem entre elas.
+                    settings::Event::Show(_) => {}
                     settings::Event::LogOut => this.log_out(cx),
                     settings::Event::SignedOut => cx.emit(LoggedOut),
                 },
@@ -265,7 +274,7 @@ impl Shell {
                 title::Event::Closed => this.back(window, cx),
                 title::Event::Home => {
                     this.pages.clear();
-                    this.settle(cx);
+                    this.settle(window, cx);
                 }
                 title::Event::Related(title) => this.look(title.as_ref().clone(), window, cx),
                 title::Event::Owned(entry) => this.visit(entry.as_ref().clone(), window, cx),
@@ -285,7 +294,7 @@ impl Shell {
             found::Event::Closed => this.back(window, cx),
             found::Event::Added(entry) => {
                 this.library.update(cx, |library, cx| library.added(cx));
-                this.close(cx);
+                this.close(window, cx);
                 this.visit(entry.as_ref().clone(), window, cx);
             }
             found::Event::Owned(entry) => this.visit(entry.as_ref().clone(), window, cx),
@@ -305,24 +314,24 @@ impl Shell {
     }
 
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close(cx);
+        self.close(window, cx);
         if let Some((page, _)) = self.pages.last() {
             page.resume(window, cx);
         }
     }
 
-    fn close(&mut self, cx: &mut Context<Self>) {
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((page, _)) = self.pages.pop() {
             page.rest(cx);
         }
-        self.settle(cx);
+        self.settle(window, cx);
         self.repin(cx);
         cx.notify();
     }
 
     /// Um lugar voltou à vista, e o que se fez fora dele pode ter mudado o que ele
     /// mostra. A biblioteca é avisada na hora.
-    fn settle(&mut self, cx: &mut Context<Self>) {
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.pages.is_empty() {
             return;
         }
@@ -331,7 +340,9 @@ impl Shell {
             Place::Piles => self.piles.update(cx, |piles, cx| piles.load(cx)),
             Place::Search => self.search.update(cx, |search, cx| search.load(cx)),
             Place::Notifications => self.notices.update(cx, |notices, cx| notices.load(cx)),
-            Place::Settings => self.settings.update(cx, |settings, cx| settings.open(cx)),
+            Place::Settings => self
+                .settings
+                .update(cx, |settings, cx| settings.open(window, cx)),
             Place::Library => {}
         }
     }
@@ -354,8 +365,8 @@ impl Shell {
         self.pages.drain(..covered);
         match self.pages.first() {
             Some((Page::Title(title), _)) => title.update(cx, |title, cx| title.leave(cx)),
-            Some((Page::Pile(_) | Page::Found(_), _)) => self.close(cx),
-            None => self.settle(cx),
+            Some((Page::Pile(_) | Page::Found(_), _)) => self.close(window, cx),
+            None => self.settle(window, cx),
         }
         self.repin(cx);
         cx.notify();

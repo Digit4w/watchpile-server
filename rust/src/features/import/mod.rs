@@ -3,7 +3,7 @@
 //! porquês estão em `src/features/import/` do servidor Node.
 
 mod anilist;
-mod apply;
+pub mod apply;
 mod csv;
 pub mod jobs;
 mod mal;
@@ -37,7 +37,8 @@ use crate::{
 use jobs::{Job, Kind, Mode};
 use run::Source;
 
-const CSV_MAX_BYTES: usize = 20 * 1024 * 1024;
+/// O maior arquivo que se aceita.
+pub const CSV_MAX_BYTES: usize = 20 * 1024 * 1024;
 
 pub fn router() -> Router<App> {
     let csv = post(from_csv).layer(DefaultBodyLimit::max(CSV_MAX_BYTES));
@@ -51,26 +52,26 @@ pub fn router() -> Router<App> {
         .route("/history", delete(clear_history))
 }
 
-#[derive(Serialize)]
-struct SourceState {
-    slug: &'static str,
-    available: bool,
-    reason: Option<&'static str>,
+#[derive(Serialize, Deserialize)]
+pub struct SourceState {
+    pub slug: String,
+    pub available: bool,
+    pub reason: Option<String>,
 }
 
-#[derive(Serialize)]
-struct Status {
-    sources: Vec<SourceState>,
+#[derive(Serialize, Deserialize)]
+pub struct Status {
+    pub sources: Vec<SourceState>,
     /// O import que ocupa o servidor, de quem for. Um por vez.
-    running: Option<Job>,
-    mine: bool,
+    pub running: Option<Job>,
+    pub mine: bool,
     /// O último desta pessoa.
-    latest: Option<Job>,
+    pub latest: Option<Job>,
     /// A busca de arte em andamento, ou a que caiu e ninguém dispensou.
-    enriching: Option<Job>,
-    refreshing: Option<Job>,
+    pub enriching: Option<Job>,
+    pub refreshing: Option<Job>,
     /// Quantas obras do catálogo estão sem arte ou sem a cópia do detalhe.
-    pending: usize,
+    pub pending: usize,
 }
 
 fn mal_client_id(connection: &Connection, log: &Log) -> rusqlite::Result<Option<String>> {
@@ -87,8 +88,8 @@ async fn status(user: User, State(app): State<App>) -> Result<Json<Status>, Erro
         .db
         .run(move |connection| {
             let has_mal = mal_client_id(connection, &state.log)?.is_some();
-            let always = |slug| SourceState {
-                slug,
+            let always = |slug: &str| SourceState {
+                slug: slug.to_owned(),
                 available: true,
                 reason: None,
             };
@@ -97,9 +98,9 @@ async fn status(user: User, State(app): State<App>) -> Result<Json<Status>, Erro
                 sources: vec![
                     always("csv"),
                     SourceState {
-                        slug: "mal",
+                        slug: mal::PROVIDER.to_owned(),
                         available: has_mal,
-                        reason: (!has_mal).then_some("not-configured"),
+                        reason: (!has_mal).then(|| "not-configured".to_owned()),
                     },
                     always("anilist"),
                 ],

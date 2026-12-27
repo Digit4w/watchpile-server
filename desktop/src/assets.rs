@@ -9,6 +9,7 @@ macro_rules! ours {
 }
 
 const OURS: &[(&str, &[u8])] = ours![
+    "anilist",
     "brand",
     "home",
     "library",

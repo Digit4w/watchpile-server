@@ -1,6 +1,7 @@
 //! Pôr na biblioteca uma obra que veio de fora.
 
 use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::jobs::{Mode, Tally};
@@ -27,15 +28,21 @@ pub struct Link {
 }
 
 /// O que a tela precisa para dizer o que houve com uma obra.
-pub fn problem(kind: &str, row: Option<usize>, params: Option<Value>) -> Value {
-    let mut problem = json!({ "kind": kind });
-    if let Some(row) = row {
-        problem["row"] = json!(row);
+#[derive(Serialize, Deserialize)]
+pub struct Problem {
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub params: Option<Value>,
+}
+
+pub fn problem(kind: &str, row: Option<usize>, params: Option<Value>) -> Problem {
+    Problem {
+        kind: kind.to_owned(),
+        row,
+        params,
     }
-    if let Some(params) = params {
-        problem["params"] = params;
-    }
-    problem
 }
 
 /// Uma obra que não serve vira um problema, e não derruba as outras.

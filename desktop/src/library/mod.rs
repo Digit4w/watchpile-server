@@ -131,11 +131,21 @@ impl Library {
 
     /// Pede a lista de novo. Guardar a tarefa no campo cancela a anterior: a
     /// resposta velha não disputa a tela com a nova.
+    /// Pede outra lista, e ela começa do topo.
     fn reload(&mut self, wait: Duration, cx: &mut Context<Self>) {
+        self.shelf.update(cx, |shelf, cx| shelf.close_panel(cx));
+        self.fetch(wait, true, cx);
+    }
+
+    /// Entraram obras por outro caminho. Quem está lendo a lista continua onde estava.
+    pub fn restock(&mut self, cx: &mut Context<Self>) {
+        self.fetch(Duration::ZERO, false, cx);
+    }
+
+    fn fetch(&mut self, wait: Duration, anew: bool, cx: &mut Context<Self>) {
         let (client, filters, sort) = (self.client.clone(), self.filters.clone(), self.sort);
         let stale = self.stale;
         self.failed = false;
-        self.shelf.update(cx, |shelf, cx| shelf.close_panel(cx));
         self.loading = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let whole = !filters.any();
@@ -160,8 +170,9 @@ impl Library {
                         });
                         this.failed = false;
                         this.stale &= !stale;
-                        // Outra lista começa do topo.
-                        this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        if anew {
+                            this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        }
                     }
                     Err(Failure::Refused(401)) => cx.emit(Event::SignedOut),
                     Err(_) => this.failed = true,

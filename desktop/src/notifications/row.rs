@@ -32,7 +32,11 @@ fn glyph(kind: &str) -> &'static str {
 
 /// Onde se resolve o que o aviso diz.
 fn remedy(kind: &str) -> Option<Section> {
-    matches!(kind, "provider-missing-key" | "provider-embedded-key").then_some(Section::Providers)
+    match kind {
+        "provider-missing-key" | "provider-embedded-key" => Some(Section::Providers),
+        "import-finished" | "import-failed" => Some(Section::Import),
+        _ => None,
+    }
 }
 
 pub fn row(
