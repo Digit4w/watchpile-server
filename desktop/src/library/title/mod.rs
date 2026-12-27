@@ -2,8 +2,10 @@
 //! na tela quando ela abre. O que é do provedor chega depois.
 mod catalog;
 pub mod found;
+mod link;
 mod parts;
 mod related;
+mod sources;
 mod units;
 mod view;
 
@@ -17,11 +19,15 @@ use catalog::{Catalog, Mine};
 pub use found::Found;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
+use sources::Sources;
 use std::time::Duration;
-use watchpile_server::api::{Entry, History, MediaType, Relation, Status};
+use watchpile_server::api::{Entry, History, Link, MediaType, Relation, Status};
 
 /// Quanto a nota espera depois da última tecla antes de se gravar.
 const NOTES_AFTER: Duration = Duration::from_millis(600);
+
+/// A capa do provedor que se está vendo. As obras contam a partir do 1.
+const PREVIEW_COVER: i64 = 0;
 
 const PROGRESS: usize = 0;
 const RATING: usize = 1;
@@ -39,6 +45,8 @@ pub enum Event {
     Removed(i64),
     /// Outra obra do catálogo de onde esta veio.
     Related(Box<Relation>),
+    /// Outra obra da biblioteca.
+    Owned(Box<Entry>),
     SignedOut,
 }
 
@@ -56,6 +64,20 @@ enum Notes {
     Failed,
 }
 
+/// Um catálogo, e a escuta dele.
+struct Heard {
+    catalog: Entity<Catalog>,
+    _subscriptions: [Subscription; 2],
+}
+
+/// A obra vista por outro provedor, sem nada gravado.
+struct Preview {
+    link: Link,
+    heard: Heard,
+    saving: bool,
+    failed: bool,
+}
+
 pub struct Title {
     client: Client,
     entry: Entry,
@@ -66,7 +88,12 @@ pub struct Title {
     touched: bool,
     /// Quantas escritas ainda não voltaram.
     writing: usize,
-    catalog: Entity<Catalog>,
+    /// O catálogo de quem a obra fala.
+    own: Heard,
+    preview: Option<Preview>,
+    sources: Entity<Sources>,
+    /// A capa que já se via, até a da obra chegar do provedor novo.
+    stand_in: Option<String>,
     history: Option<History>,
     covers: Entity<Covers>,
     piles: Entity<PilePicker>,
@@ -98,12 +125,16 @@ impl Title {
     ) -> Self {
         let covers = cx.new(|_| Covers::new(client.clone()));
         let scroll = ScrollHandle::new();
-        let catalog = cx.new(|cx| {
-            let slug = &entry.media_type;
-            let info = types.iter().find(|info| info.slug == *slug).cloned();
-            let source = Source::Entry(entry.id);
-            Catalog::new(client.clone(), source, info, scroll.clone(), cx)
-        });
+        let info = types.iter().find(|info| info.slug == entry.media_type);
+        let own = Heard::new(
+            &client,
+            Source::Entry(entry.id),
+            info.cloned(),
+            &scroll,
+            window,
+            cx,
+        );
+        let sources = cx.new(|cx| Sources::new(client.clone(), entry.clone(), info.cloned(), cx));
         let piles = cx.new(|cx| PilePicker::field(client.clone(), Some(entry.id), window, cx));
         let digits = |cx: &mut Context<Self>, window: &mut Window, hint: &'static str| {
             cx.new(|cx| {
@@ -129,11 +160,12 @@ impl Title {
         });
         let mut subscriptions = vec![
             cx.observe(&covers, |_, _, cx| cx.notify()),
-            cx.observe(&catalog, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&catalog, window, |this, _, event, window, cx| match event {
-                catalog::Event::Advance(delta) => this.advance(*delta, window, cx),
-                catalog::Event::Open(title) => cx.emit(Event::Related(title.clone())),
-                catalog::Event::SignedOut => cx.emit(Event::SignedOut),
+            cx.observe(&sources, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&sources, window, |this, _, event, window, cx| match event {
+                sources::Event::Preview(link) => this.look(link.clone(), window, cx),
+                sources::Event::Moved => this.moved(window, cx),
+                sources::Event::Owned(entry) => cx.emit(Event::Owned(entry.clone())),
+                sources::Event::SignedOut => cx.emit(Event::SignedOut),
             }),
             cx.subscribe_in(&notes, window, |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -168,7 +200,10 @@ impl Title {
             writing: 0,
             history: None,
             covers,
-            catalog,
+            own,
+            preview: None,
+            sources,
+            stand_in: None,
             piles,
             progress,
             rating,
@@ -196,22 +231,32 @@ impl Title {
         self.types.iter().find(|info| info.slug == *slug)
     }
 
+    /// O catálogo que está na tela.
+    fn catalog(&self) -> &Entity<Catalog> {
+        let preview = self.preview.as_ref();
+        &preview.map_or(&self.own, |preview| &preview.heard).catalog
+    }
+
     fn total(&self, cx: &App) -> Option<i64> {
-        self.catalog.read(cx).total()
+        self.catalog().read(cx).total()
     }
 
     fn counts(&self, cx: &App) -> bool {
-        self.catalog.read(cx).counts()
+        self.catalog().read(cx).counts()
     }
 
     /// O catálogo mostra nos episódios até onde a pessoa foi.
     fn share(&self, cx: &mut Context<Self>) {
-        let mine = Mine {
-            progress: self.entry.progress,
-            total: self.entry.total,
-        };
-        self.catalog
-            .update(cx, |catalog, _| catalog.mine = Some(mine));
+        let preview = self.preview.iter().map(|preview| &preview.heard);
+        for heard in preview.chain([&self.own]) {
+            let mine = Mine {
+                progress: self.entry.progress,
+                total: self.entry.total,
+            };
+            heard
+                .catalog
+                .update(cx, |catalog, _| catalog.mine = Some(mine));
+        }
     }
 
     /// Volta a mostrar o que a obra tem, só nestes campos: nos outros a pessoa pode
@@ -296,8 +341,127 @@ impl Title {
     /// Obra sem vínculo não tem o que perguntar a ninguém.
     fn load_details(&self, cx: &mut Context<Self>) {
         if self.entry.art.is_some() {
-            self.catalog.update(cx, |catalog, cx| catalog.load(cx));
+            self.own.catalog.update(cx, |catalog, cx| catalog.load(cx));
         }
+    }
+
+    /// Mostra a obra pelo outro provedor. O que a pessoa registrou continua valendo, e
+    /// nada se grava.
+    fn look(&mut self, link: Link, window: &mut Window, cx: &mut Context<Self>) {
+        let source = Source::Provider(Relation {
+            kind: None,
+            provider: link.provider.slug.clone(),
+            external_id: link.external_id.clone(),
+            media_type: self.entry.media_type.clone(),
+            title: self.entry.title.clone(),
+            year: None,
+            art: None,
+        });
+        let info = self.info().cloned();
+        let heard = Heard::new(&self.client, source, info, &self.scroll, window, cx);
+        heard.catalog.update(cx, |catalog, cx| catalog.load(cx));
+        self.own.catalog.update(cx, |catalog, cx| catalog.rest(cx));
+        self.sources.update(cx, |sources, cx| {
+            sources.previewing = Some(link.provider.slug.clone());
+            cx.notify();
+        });
+        self.preview = Some(Preview {
+            link,
+            heard,
+            saving: false,
+            failed: false,
+        });
+        self.share(cx);
+        cx.notify();
+    }
+
+    /// Sai da prévia, e devolve o que ela mostrava.
+    fn look_away(&mut self, cx: &mut Context<Self>) -> Option<Preview> {
+        self.sources.update(cx, |sources, cx| {
+            sources.previewing = None;
+            cx.notify();
+        });
+        cx.notify();
+        self.preview.take()
+    }
+
+    fn cancel_preview(&mut self, cx: &mut Context<Self>) {
+        if let Some(preview) = self.look_away(cx) {
+            preview
+                .heard
+                .catalog
+                .update(cx, |catalog, cx| catalog.rest(cx));
+        }
+    }
+
+    /// A obra passa a falar do provedor que está na tela.
+    fn use_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
+        (preview.saving, preview.failed) = (true, false);
+        let (client, id) = (self.client.clone(), self.entry.id);
+        let provider = preview.link.provider.slug.clone();
+        let saving = cx.background_spawn(async move { client.set_source(id, &provider) });
+        cx.spawn_in(window, async move |this, cx| {
+            let links = saving.await;
+            this.update_in(cx, |this, window, cx| match links {
+                Ok(links) => {
+                    this.sources
+                        .update(cx, |sources, cx| sources.set(links, cx));
+                    this.settle(window, cx);
+                }
+                Err(failure) => {
+                    Self::failed(&failure, cx);
+                    if let Some(preview) = &mut this.preview {
+                        (preview.saving, preview.failed) = (false, true);
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// O que já estava na tela fica: buscar tudo de novo só faria a página piscar.
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(preview) = self.look_away(cx) else {
+            return;
+        };
+        let id = self.entry.id;
+        let left = std::mem::replace(&mut self.own, preview.heard);
+        left.catalog.update(cx, |catalog, cx| catalog.rest(cx));
+        self.stand_in = self.own.catalog.update(cx, |catalog, cx| {
+            catalog.source = Source::Entry(id);
+            if catalog.details.is_none() {
+                catalog.load(cx);
+            }
+            catalog.details.as_ref()?.art.clone()
+        });
+        self.new_cover(cx);
+        self.load(window, cx);
+    }
+
+    fn new_cover(&mut self, cx: &mut Context<Self>) {
+        let id = self.entry.id;
+        self.covers.update(cx, |covers, cx| covers.forget(id, cx));
+        cx.emit(Event::Cover(id));
+    }
+
+    /// A obra ganhou o primeiro vínculo, ou perdeu aquele de que ela falava.
+    fn moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let linked = self.sources.read(cx).linked();
+        self.stand_in = None;
+        self.own.catalog.update(cx, |catalog, cx| {
+            catalog.clear(cx);
+            if linked {
+                catalog.load(cx);
+            }
+        });
+        self.new_cover(cx);
+        self.load(window, cx);
     }
 
     fn failed(failure: &Failure, cx: &mut Context<Self>) {
@@ -466,12 +630,20 @@ impl Title {
         self.notes_task = Task::ready(());
         self.save_notes(cx);
         self.covers.update(cx, |covers, cx| covers.release(cx));
-        self.catalog.update(cx, |catalog, cx| catalog.rest(cx));
+        for heard in self
+            .preview
+            .iter()
+            .map(|preview| &preview.heard)
+            .chain([&self.own])
+        {
+            heard.catalog.update(cx, |catalog, cx| catalog.rest(cx));
+        }
     }
 
     /// E voltou: a obra pode ter mudado em outra.
     pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load(window, cx);
+        self.sources.update(cx, |sources, cx| sources.load(cx));
     }
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
@@ -532,8 +704,7 @@ impl Title {
             this.update_in(cx, |this, window, cx| {
                 this.refreshing = false;
                 if fresh.is_ok() {
-                    this.covers.update(cx, |covers, cx| covers.forget(id, cx));
-                    cx.emit(Event::Cover(id));
+                    this.new_cover(cx);
                     this.load(window, cx);
                     this.load_details(cx);
                 }
@@ -566,6 +737,31 @@ impl Title {
         })
         .detach();
         cx.notify();
+    }
+}
+
+impl Heard {
+    fn new(
+        client: &Client,
+        source: Source,
+        info: Option<MediaType>,
+        scroll: &ScrollHandle,
+        window: &Window,
+        cx: &mut Context<Title>,
+    ) -> Self {
+        let catalog = cx.new(|cx| Catalog::new(client.clone(), source, info, scroll.clone(), cx));
+        let subscriptions = [
+            cx.observe(&catalog, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&catalog, window, |this, _, event, window, cx| match event {
+                catalog::Event::Advance(delta) => this.advance(*delta, window, cx),
+                catalog::Event::Open(title) => cx.emit(Event::Related(title.clone())),
+                catalog::Event::SignedOut => cx.emit(Event::SignedOut),
+            }),
+        ];
+        Self {
+            catalog,
+            _subscriptions: subscriptions,
+        }
     }
 }
 

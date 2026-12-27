@@ -124,6 +124,20 @@ impl Catalog {
         cx.notify();
     }
 
+    /// Esquece o que o provedor disse: a obra não fala mais dele.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.rest(cx);
+        (self.waiting, self.slow) = (false, false);
+        self.loading = Task::ready(());
+        self.units_task = Task::ready(());
+        self.units = Units::Loading;
+        self.group = None;
+        self.details = None;
+        self.failure = None;
+        self.related.clear();
+        cx.notify();
+    }
+
     fn show(&mut self, mut details: Details, cx: &mut Context<Self>) {
         if details.has_units {
             // Relida, a obra continua na temporada que estava aberta.

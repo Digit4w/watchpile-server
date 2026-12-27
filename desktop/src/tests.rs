@@ -875,3 +875,177 @@ fn goes_from_a_title_to_the_ones_like_it(cx: &mut TestAppContext) {
         assert!(window.try_find("add-title").is_some());
     });
 }
+
+/// Um segundo provedor de séries, que responde do mesmo lugar que o TMDB.
+fn second_provider(dir: &TempDir) {
+    let database = rusqlite::Connection::open(dir.0.join("watchpile.db")).unwrap();
+    for (table, key, change) in [
+        (
+            "providers",
+            "slug = 'tmdb'",
+            "id = NULL, slug = 'zine', name = 'Zine'",
+        ),
+        (
+            "media_type_providers",
+            "provider_slug = 'tmdb' AND media_type_slug = 'tv'",
+            "provider_slug = 'zine'",
+        ),
+    ] {
+        database
+            .execute_batch(&format!(
+                "CREATE TEMP TABLE copied AS SELECT * FROM {table} WHERE {key};
+                 UPDATE copied SET {change};
+                 INSERT INTO {table} SELECT * FROM copied;
+                 DROP TABLE copied;"
+            ))
+            .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn changes_where_a_title_comes_from(cx: &mut TestAppContext) {
+    let dir = TempDir::new("sources");
+    let (backend, client) = signed_in(&dir, cx);
+    fake_tmdb(&dir, |path| {
+        let show = |id: i64, episodes: i64| {
+            Some(json!({ "id": id, "name": "The Show", "number_of_episodes": episodes }))
+        };
+        match path {
+            "/tv/7" => show(7, 24),
+            "/tv/70" => show(70, 26),
+            "/tv/71" => show(71, 12),
+            "/search/tv" => Some(json!({ "results": [
+                { "id": 71, "name": "The Show, again" },
+                { "id": 70, "name": "The Show" },
+            ] })),
+            _ => None,
+        }
+    });
+    second_provider(&dir);
+    let add = |title: &str, provider: &str, external_id: &str| {
+        let source = json!({ "provider": provider, "externalId": external_id });
+        let entry = json!({ "mediaType": "tv", "title": title, "source": source });
+        client.add_entry(entry).unwrap().id
+    };
+    let other = add("Again", "zine", "71");
+    let id = add("The Show", "tmdb", "7");
+    let links = || {
+        let links = client.links(id).unwrap();
+        let links = links.into_iter();
+        links
+            .map(|link| (link.provider.slug, link.effective))
+            .collect::<Vec<_>>()
+    };
+    let window = open_at(size(px(1280.), px(1200.)), &backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let heading = |window: &Window| window.find("title-name").label().unwrap().to_owned();
+    let source = |window: &Window, index: usize| {
+        let source = window.find(("source", index));
+        source.label().unwrap().to_owned()
+    };
+    update(window, cx, |window, cx| {
+        window.click(("open", id as usize), cx)
+    });
+
+    // Quem já é de outra obra leva a ela, em vez de ligar.
+    update(window, cx, |window, cx| window.click("link-provider", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("search-status").is_none());
+        window.click(("match", 0usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(heading(window), "Again");
+        window.click("back", cx);
+    });
+    assert_eq!(links(), [("tmdb".to_owned(), true)]);
+
+    update(window, cx, |window, cx| window.click("link-provider", cx));
+    update(window, cx, |window, cx| {
+        window.click(("match", 1usize), cx);
+    });
+    // Ligar não troca de quem a obra fala.
+    assert_eq!(
+        links(),
+        [("tmdb".to_owned(), true), ("zine".to_owned(), false)]
+    );
+
+    // A prévia mostra o outro, e nada se grava até escolher.
+    update(window, cx, |window, cx| {
+        assert_eq!(source(window, 0), "TMDB, Source");
+        assert_eq!(source(window, 1), "Zine");
+        window.click(("source", 1usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("make-source", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(source(window, 1), "Zine, Previewing");
+        assert!(window.try_find("link-provider").is_none());
+        // Mexer no progresso continua valendo.
+        window.click("more", cx);
+    });
+    update(window, cx, |window, cx| window.click("cancel-preview", cx));
+    assert_eq!(client.entry(id).unwrap().progress, 1);
+    assert!(links()[0].1);
+
+    for step in ["source", "make-source", "use-preview"] {
+        update(window, cx, |window, cx| match step {
+            "source" => window.click(("source", 1usize), cx),
+            step => window.click(step, cx),
+        });
+    }
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("preview").is_none());
+        assert_eq!(source(window, 1), "Zine, Source");
+        window.click(("source", 1usize), cx);
+    });
+    assert!(links()[1].1);
+
+    // Desvincular pergunta, e a obra volta a falar do que sobrou.
+    update(window, cx, |window, cx| window.click("unlink", cx));
+    update(window, cx, |window, cx| window.click("confirm-unlink", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(source(window, 0), "TMDB, Source");
+        assert!(window.try_find(("source", 1usize)).is_none());
+        window.click(("source", 0usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("unlink", cx));
+    update(window, cx, |window, cx| window.click("confirm-unlink", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find(("source", 0usize)).is_none());
+        assert_eq!(heading(window), "The Show");
+    });
+    let entry = client.entry(id).unwrap();
+    assert_eq!((entry.progress, entry.art), (1, None));
+    assert!(client.entry(other).is_ok());
+}
+
+#[gpui_kit::test]
+fn says_why_a_title_cannot_be_linked(cx: &mut TestAppContext) {
+    let dir = TempDir::new("no-sources");
+    let (backend, client) = signed_in(&dir, cx);
+    // Nada responde à busca, e o TMDB falso diz 404.
+    fake_tmdb(&dir, |_| None);
+    let id = add(&client, "tv", "The Show", None);
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    update(window, cx, |window, cx| window.click(("open", id), cx));
+    update(window, cx, |window, cx| window.click("link-provider", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("link-refusal").is_some());
+        window.click("search-again", cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("link-refusal").is_some());
+    });
+
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute("DELETE FROM media_type_providers", [])
+        .unwrap();
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| window.click(("open", id), cx));
+    update(window, cx, |window, cx| window.click("link-provider", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find("link-search").is_none());
+        assert!(window.try_find("link-refusal").is_some());
+    });
+}

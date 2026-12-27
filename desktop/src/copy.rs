@@ -231,6 +231,69 @@ pub mod title {
         }
     }
 
+    /// De quais provedores a obra fala.
+    pub mod sources {
+        use watchpile_server::api::Obstacle;
+
+        pub const LABEL: &str = "Sources";
+        pub const EFFECTIVE: &str = "Source";
+        pub const EMPTY: &str = "Not linked to any provider.";
+        pub const LINK: &str = "Link";
+        pub const MAKE: &str = "Make source";
+        pub const ALREADY: &str = "Details and art come from here.";
+        pub const UNLINK: &str = "Unlink";
+        pub const UNLINKING: &str = "Unlinking…";
+        pub const UNLINK_BODY: &str = "Only the link goes. Everything you tracked stays.";
+        pub const CANCEL: &str = "Cancel";
+
+        pub const PREVIEWING: &str = "Previewing";
+        pub const PREVIEW_KEEPS: &str = "Nothing you tracked changes.";
+        pub const PREVIEW_LOADING: &str = "Loading…";
+        pub const PREVIEW_FAILED: &str = "Couldn't load it. You can still switch.";
+        pub const USE: &str = "Use this source";
+        pub const USE_FAILED: &str = "Couldn't switch. Try again.";
+
+        pub const LINK_TITLE: &str = "Link to a provider";
+        pub const SEARCH: &str = "Search the provider";
+        pub const SEARCHING: &str = "Searching…";
+        pub const TAKEN: &str = "Another title in your library uses it";
+        pub const LINK_FAILED: &str = "Couldn't link it. Try again.";
+        pub const ALL_LINKED: &str = "Every source for this type is already linked.";
+        pub const NO_SOURCE: &str = "No provider serves this type yet.";
+        pub const NO_SOURCE_BODY: &str = "An admin has to connect one before titles can be linked.";
+        pub const BROKEN: (&str, &str) = (
+            "The search didn't work",
+            "Try again — if it keeps happening, the log has the details.",
+        );
+
+        pub fn unlink(provider: &str) -> String {
+            format!("Unlink from {provider}?")
+        }
+
+        pub fn previewing(provider: &str) -> String {
+            format!("{PREVIEWING} {provider}")
+        }
+
+        pub fn link_body(title: &str) -> String {
+            format!("Pick the match for “{title}”. Its details and art will come from there.")
+        }
+
+        pub fn no_results(term: &str) -> String {
+            format!("Nothing found for “{term}”.")
+        }
+
+        pub const fn refusal(reason: Obstacle) -> &'static str {
+            match reason {
+                Obstacle::NoProvider => NO_SOURCE,
+                Obstacle::NotConfigured => "This source needs a key",
+                Obstacle::RateLimited => "Too many searches at once",
+                Obstacle::ProviderRefused => "The source refused the search",
+                Obstacle::ProviderDown => "The source is having trouble",
+                Obstacle::Unreachable => "The source could not be reached",
+            }
+        }
+    }
+
     pub fn from(provider: &str) -> String {
         format!("From {provider}")
     }

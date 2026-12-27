@@ -11,8 +11,10 @@ pub use crate::{
         providers::{
             detail::{Reason, Relation},
             fields::encode,
+            search::Found,
             units::{Group, Unit},
         },
+        search::{Obstacle, ProviderName, Refusal, Results},
         setup,
         titles::{Details, Units},
     },

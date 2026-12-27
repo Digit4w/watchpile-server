@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use indexmap::IndexMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
@@ -15,16 +15,16 @@ use super::{
 };
 use crate::{App, log::Level};
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    provider: String,
+    pub provider: String,
     pub external_id: String,
-    title: String,
-    year: Option<i64>,
-    art: Option<String>,
-    synopsis: Option<String>,
-    subtype: Option<String>,
+    pub title: String,
+    pub year: Option<i64>,
+    pub art: Option<String>,
+    pub synopsis: Option<String>,
+    pub subtype: Option<String>,
 }
 
 pub struct Results {

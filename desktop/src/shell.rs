@@ -88,6 +88,7 @@ impl Shell {
                     this.pages.clear();
                 }
                 title::Event::Related(title) => this.look(title.as_ref().clone(), window, cx),
+                title::Event::Owned(entry) => this.visit(entry.as_ref().clone(), window, cx),
                 title::Event::SignedOut => cx.emit(LoggedOut),
                 _ => {}
             }
