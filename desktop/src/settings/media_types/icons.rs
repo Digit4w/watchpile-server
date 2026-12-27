@@ -88,7 +88,8 @@ impl IconPicker {
             } else {
                 div()
                     .id("icons")
-                    .max_h(px(220.))
+                    // Corta a sexta fileira ao meio, para se ver que há mais.
+                    .max_h(px(230.))
                     .overflow_y_scroll()
                     .flex()
                     .flex_wrap()
