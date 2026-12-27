@@ -33,6 +33,7 @@ const ADDED_WIDTH: f32 = 96.;
 const RATING_WIDTH: f32 = 48.;
 const PROGRESS_WIDTH: f32 = 144.;
 const MENU_WIDTH: f32 = 32.;
+const HANDLE_WIDTH: f32 = 18.;
 /// Numa janela estreita as colunas saem, para o título continuar legível.
 const SHOWS_ADDED: Pixels = px(1024.);
 const SHOWS_RATING: Pixels = px(900.);
@@ -389,6 +390,25 @@ impl EntryView<'_> {
             .child(self.menu(trigger, Anchor::TopRight, cx))
     }
 
+    /// A alça de uma linha, onde a ordem é da pessoa.
+    fn handle(&self, cx: &mut Context<Shelf>) -> Option<Revealed> {
+        (self.grab == Grab::Handle).then(|| {
+            let grip = self
+                .grip(cx)
+                .h_8()
+                .w(px(HANDLE_WIDTH))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(hint(copy::DRAG))
+                .child(icon("icons/grip-vertical.svg", 16., cx.palette().faint));
+            revealed(self.key("handle"), ROW, false)
+                .flex_none()
+                .on_mouse_up(MouseButton::Left, stop)
+                .child(grip)
+        })
+    }
+
     /// A linha de um widget: a capa, o título e onde a pessoa está.
     pub fn line(&self, width: Pixels, cx: &mut Context<Shelf>) -> AnyElement {
         let entry = self.entry;
@@ -405,27 +425,14 @@ impl EntryView<'_> {
             fixed(PROGRESS_WIDTH).child(control)
         });
         let palette = cx.palette();
-        let handle = (self.grab == Grab::Handle).then(|| {
-            let grip = self
-                .grip(cx)
-                .h_8()
-                .w(px(18.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .tooltip(hint(copy::DRAG))
-                .child(icon("icons/grip-vertical.svg", 16., palette.faint));
-            self.on_hover(ROW)
-                .flex_none()
-                .on_mouse_up(MouseButton::Left, stop)
-                .child(grip)
-                // Sem lugar próprio aqui: ela cobre a capa enquanto aparece.
-                .when(narrow, |this| {
-                    this.absolute()
-                        .left_1()
-                        .rounded(RADIUS_SM)
-                        .bg(palette.glass)
-                })
+        let handle = self.handle(cx).map(|handle| {
+            // Sem lugar próprio aqui: ela cobre a capa enquanto aparece.
+            handle.when(narrow, |this| {
+                this.absolute()
+                    .left_1()
+                    .rounded(RADIUS_SM)
+                    .bg(palette.glass)
+            })
         });
         let (handle_over, handle_beside) = if narrow {
             (handle, None)
@@ -489,6 +496,7 @@ impl EntryView<'_> {
             .aria_label(entry.title.clone())
             .hover(|style| style.bg(palette.card))
             .child(self.link(cx))
+            .children(self.handle(cx))
             .child(self.type_icon(18., palette.faint))
             .when(!compact, |this| {
                 this.child(cover(
@@ -656,7 +664,7 @@ fn fixed(width: f32) -> Div {
 }
 
 /// Os rótulos das colunas das duas listas, nas mesmas larguras das linhas.
-pub fn column_labels(view: ViewMode, width: Pixels, cx: &App) -> impl IntoElement {
+pub fn column_labels(view: ViewMode, handles: bool, width: Pixels, cx: &App) -> impl IntoElement {
     let palette = cx.palette();
     let label = |width: f32| fixed(width).text_size(px(11.));
     // O ícone do tipo, e a capa quando há.
@@ -676,6 +684,7 @@ pub fn column_labels(view: ViewMode, width: Pixels, cx: &App) -> impl IntoElemen
         .border_color(palette.line)
         .text_size(px(11.))
         .text_color(palette.faint)
+        .when(handles, |this| this.child(label(HANDLE_WIDTH)))
         .child(label(lead))
         .child(div().flex_1().child(columns::COLUMN_TITLE))
         .child(label(STATUS_WIDTH).child(columns::COLUMN_STATUS))

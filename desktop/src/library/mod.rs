@@ -329,7 +329,7 @@ impl Render for Library {
                             div()
                                 .px(px(PADDING))
                                 .pb_1()
-                                .child(column_labels(self.view, width, cx)),
+                                .child(column_labels(self.view, false, width, cx)),
                         )
                     })
                     .when(listing, |this| {
