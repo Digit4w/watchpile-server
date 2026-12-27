@@ -10,9 +10,9 @@ use std::time::Duration;
 use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Credentials, Details, Entry, History, Link, MediaType, Pile, PileSort, PileWithDetails,
-    ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status, Unit, Units,
-    User, Visibility, Widget, encode, setup,
+    Audience, Credentials, Details, Entry, History, Link, MediaType, Notifications, Pile, PileSort,
+    PileWithDetails, ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status,
+    Unit, Units, Unread, User, Visibility, Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -234,6 +234,40 @@ impl Client {
         let request = self.agent.put(format!("{}{path}", self.origin));
         self.send(request, json!({ "provider": provider }))?;
         Ok(())
+    }
+
+    pub fn unread(&self) -> Result<Unread> {
+        self.get("/api/notifications/unread-count")
+    }
+
+    /// As que ainda estão no painel.
+    pub fn recent_notifications(&self) -> Result<Notifications> {
+        read(self.fetch("/api/notifications", [("limit", "20")])?)
+    }
+
+    /// Todas, com as dispensadas, de uma página em diante.
+    pub fn notifications(
+        &self,
+        audience: Option<Audience>,
+        after: Option<i64>,
+    ) -> Result<Notifications> {
+        let after = after.map(|id| id.to_string()).unwrap_or_default();
+        let audience = audience.map(word).unwrap_or_default();
+        let query = [
+            ("include", "all"),
+            ("audience", &audience),
+            ("cursor", &after),
+        ];
+        read(self.fetch("/api/notifications", query)?)
+    }
+
+    pub fn mark_read(&self, ids: &[i64]) -> Result<Unread> {
+        read(self.post("/api/notifications/read", json!({ "ids": ids }))?)
+    }
+
+    pub fn dismiss(&self, id: i64) -> Result<()> {
+        self.post(&format!("/api/notifications/{id}/dismiss"), ())
+            .map(drop)
     }
 
     pub fn entries(&self, filters: &Filters, sort: Sort) -> Result<Vec<Entry>> {

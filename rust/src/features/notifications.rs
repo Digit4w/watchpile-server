@@ -38,17 +38,17 @@ pub fn router() -> Router<App> {
 /// parâmetros são `?1` (id) e `?2` (é admin).
 const VISIBLE: &str = "(user_id = ?1 OR (?2 AND audience = 'instance'))";
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Notification {
-    id: i64,
-    audience: String,
-    severity: String,
-    kind: String,
-    params: Map<String, Value>,
-    created_at: String,
-    read: bool,
-    dismissed: bool,
+pub struct Notification {
+    pub id: i64,
+    pub audience: String,
+    pub severity: String,
+    pub kind: String,
+    pub params: Map<String, Value>,
+    pub created_at: String,
+    pub read: bool,
+    pub dismissed: bool,
 }
 
 /// Só texto e número, que é o que a tela sabe pôr numa frase.
@@ -78,9 +78,9 @@ enum Include {
     All,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Audience {
+pub enum Audience {
     Instance,
     User,
 }
@@ -99,11 +99,11 @@ struct ListQuery {
     cursor: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Page {
-    notifications: Vec<Notification>,
-    next_cursor: Option<i64>,
+pub struct Page {
+    pub notifications: Vec<Notification>,
+    pub next_cursor: Option<i64>,
 }
 
 async fn list(
@@ -176,11 +176,11 @@ async fn list(
     Ok(Json(page))
 }
 
-#[derive(Serialize)]
-struct Unread {
-    count: i64,
+#[derive(Default, Serialize, Deserialize)]
+pub struct Unread {
+    pub count: i64,
     /// A pior entre as não lidas.
-    severity: Option<String>,
+    pub severity: Option<String>,
 }
 
 fn unread(connection: &Connection, user: &User) -> rusqlite::Result<Unread> {

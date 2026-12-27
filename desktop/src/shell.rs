@@ -5,6 +5,7 @@ use crate::copy::{account, app, nav};
 use crate::home::{self, Home};
 use crate::library::title::{self, Found, Title, found};
 use crate::library::{self, Library};
+use crate::notifications::{self, Bell, Notices};
 use crate::piles::page::{self, PilePage};
 use crate::piles::{self, Piles, Pins};
 use crate::search::{self, Search};
@@ -30,11 +31,13 @@ pub struct Shell {
     piles: Entity<Piles>,
     search: Entity<Search>,
     pins: Entity<Pins>,
+    bell: Entity<Bell>,
+    notices: Entity<Notices>,
     /// As telas abertas por cima do lugar, que guarda onde a pessoa estava. De uma se
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
-    _places: [Subscription; 5],
+    _places: [Subscription; 7],
 }
 
 /// Aonde a navegação leva.
@@ -44,6 +47,7 @@ enum Place {
     Library,
     Piles,
     Search,
+    Notifications,
 }
 
 enum Page {
@@ -130,6 +134,18 @@ impl Shell {
                         .update(cx, |library, cx| library.look_for(term, window, cx));
                 }
             });
+        let bell = cx.new(|cx| Bell::new(client.clone(), window, cx));
+        let notices = cx.new(|cx| Notices::new(client.clone(), bell.clone(), user.is_admin, cx));
+        let from_bell = cx.subscribe_in(&bell, window, |this, _, event, window, cx| match event {
+            notifications::Event::SeeAll => this.go(Place::Notifications, window, cx),
+            notifications::Event::SignedOut => cx.emit(LoggedOut),
+            _ => {}
+        });
+        let from_notices = cx.subscribe(&notices, |_, _, event, cx| {
+            if matches!(event, notifications::Event::SignedOut) {
+                cx.emit(LoggedOut);
+            }
+        });
         home.update(cx, |home, cx| home.load(cx));
         Self {
             client,
@@ -140,9 +156,19 @@ impl Shell {
             piles,
             search,
             pins,
+            bell,
+            notices,
             pages: Vec::new(),
             types: Vec::new(),
-            _places: [from_home, from_library, from_piles, from_pins, from_search],
+            _places: [
+                from_home,
+                from_library,
+                from_piles,
+                from_pins,
+                from_search,
+                from_bell,
+                from_notices,
+            ],
         }
     }
 
@@ -270,6 +296,7 @@ impl Shell {
             Place::Home => self.home.update(cx, |home, cx| home.load(cx)),
             Place::Piles => self.piles.update(cx, |piles, cx| piles.load(cx)),
             Place::Search => self.search.update(cx, |search, cx| search.load(cx)),
+            Place::Notifications => self.notices.update(cx, |notices, cx| notices.load(cx)),
             Place::Library => {}
         }
     }
@@ -283,6 +310,7 @@ impl Shell {
                     .update(cx, |library, cx| library.rest(window, cx)),
                 Place::Piles => self.piles.update(cx, |piles, cx| piles.rest(window, cx)),
                 Place::Search => self.search.update(cx, |search, cx| search.rest(cx)),
+                Place::Notifications => {}
             }
             self.place = to;
         }
@@ -370,14 +398,12 @@ impl Shell {
             })
     }
 
-    fn destination(&self, to: Place, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn destination(
+        &self,
+        (to, id, label, glyph): (Place, &'static str, &'static str, &'static str),
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let palette = cx.palette();
-        let (id, label, glyph) = match to {
-            Place::Home => ("nav-home", nav::HOME, "home.svg"),
-            Place::Library => ("nav-library", nav::LIBRARY, "library.svg"),
-            Place::Piles => ("nav-piles", nav::PILES, "pile.svg"),
-            Place::Search => ("nav-search", nav::SEARCH, "icons/search.svg"),
-        };
         let on = self.place == to;
         let color = if on { palette.surface } else { palette.muted };
         pressable(id, label, true, cx)
@@ -404,6 +430,14 @@ impl Shell {
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
+        // Só entra aqui o destino que já existe neste app.
+        let destinations = [
+            (Place::Home, "nav-home", nav::HOME, "home.svg"),
+            (Place::Library, "nav-library", nav::LIBRARY, "library.svg"),
+            (Place::Piles, "nav-piles", nav::PILES, "pile.svg"),
+            (Place::Search, "nav-search", nav::SEARCH, "icons/search.svg"),
+        ]
+        .map(|destination| self.destination(destination, cx));
         div()
             .w(SIDEBAR)
             .h_full()
@@ -429,24 +463,18 @@ impl Shell {
                             .child(app::NAME),
                     ),
             )
-            // Só entra aqui o destino que já existe neste app.
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(self.destination(Place::Home, cx))
-                    .child(self.destination(Place::Library, cx))
-                    .child(self.destination(Place::Piles, cx))
-                    .child(self.destination(Place::Search, cx)),
-            )
+            .child(div().flex().flex_col().gap_1().children(destinations))
             .child(div().flex_1().min_h_0().mt_6().child(self.pins.clone()))
             .child(
                 div()
                     .pt_2()
                     .border_t_1()
                     .border_color(palette.line)
-                    .child(self.account(cx)),
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().flex_1().min_w_0().child(self.account(cx)))
+                    .child(div().flex_none().child(self.bell.clone())),
             )
     }
 }
@@ -470,6 +498,7 @@ impl Render for Shell {
                             Place::Library => this.child(self.library.clone()),
                             Place::Piles => this.child(self.piles.clone()),
                             Place::Search => this.child(self.search.clone()),
+                            Place::Notifications => this.child(self.notices.clone()),
                         },
                     }),
             )
