@@ -9,7 +9,7 @@ mod widget;
 use crate::client::{Client, Failure};
 use crate::copy::{error, home as copy, nav};
 use crate::library::shelf::{self, Vocabulary};
-use crate::shell::SIDEBAR;
+use crate::shell::{self, PADDING};
 use crate::theme::{ActivePalette as _, CHROME, RADIUS_LG, chrome_ease};
 use crate::widgets::notice;
 use edit::Mode;
@@ -26,7 +26,6 @@ use std::time::Duration;
 use watchpile_server::api::{Entry, MediaType, Pile, Widget};
 use widget::Tile;
 
-const PADDING: f32 = 32.;
 const TITLE: f32 = 72.;
 
 pub enum Event {
@@ -236,7 +235,7 @@ impl Home {
     }
 
     fn grid(&mut self, tiles: &[Entity<Tile>], window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let width = f32::from(window.viewport_size().width - SIDEBAR) - PADDING * 2.;
+        let width = shell::room(window, cx);
         self.width = width;
         // O GPUI pode ter largado o arrasto sem avisar.
         let gesture = self.gesture.as_ref().filter(|_| cx.has_active_drag());

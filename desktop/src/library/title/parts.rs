@@ -5,7 +5,7 @@ use crate::client::is_web;
 use crate::copy::{number, since, title as copy};
 use crate::library::PADDING;
 use crate::library::entry::type_icon;
-use crate::shell::SIDEBAR;
+use crate::shell::room;
 use crate::theme::{ActivePalette as _, RADIUS_MD, RADIUS_SM};
 use crate::widgets::{Pressable, pressable};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -19,13 +19,13 @@ pub const COVER: Size<Pixels> = size(px(200.), px(300.));
 const BESIDE: f32 = 32.;
 
 /// A largura do que fica ao lado da capa.
-pub fn body_width(window: &Window) -> Pixels {
-    window.viewport_size().width - SIDEBAR - px(PADDING * 2. + BESIDE) - COVER.width
+pub fn body_width(window: &Window, cx: &App) -> Pixels {
+    px(room(window, cx) - BESIDE) - COVER.width
 }
 
 /// Não cabe o que se desenha na largura normal.
-pub fn narrow(window: &Window) -> bool {
-    body_width(window) < px(480.)
+pub fn narrow(window: &Window, cx: &App) -> bool {
+    body_width(window, cx) < px(480.)
 }
 
 pub fn back(cx: &App) -> Pressable {

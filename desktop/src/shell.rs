@@ -8,10 +8,11 @@ use crate::library::{self, Library};
 use crate::notifications::{self, Bell, Notices};
 use crate::piles::page::{self, PilePage};
 use crate::piles::{self, Piles, Pins};
+use crate::prefs::Prefs;
 use crate::search::{self, Search};
 use crate::settings::{self, Section, Settings};
 use crate::theme::ActivePalette as _;
-use crate::widgets::destination;
+use crate::widgets::{compact_destination, destination, hint, pressable};
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -20,6 +21,31 @@ use gpui_kit::*;
 use watchpile_server::api::{Entry, MediaType, PileWithDetails, Relation, User};
 
 pub const SIDEBAR: Pixels = px(240.);
+/// A barra recolhida, só com os ícones.
+const RAIL: Pixels = px(64.);
+/// O que cada tela deixa em volta do que mostra.
+pub const PADDING: f32 = 32.;
+/// A alça que recolhe a barra, que fica metade para fora dela.
+const HANDLE: Pixels = px(24.);
+
+/// Se a barra está recolhida. Quem mostra uma grade precisa saber o que sobra.
+#[derive(Clone, Copy)]
+struct Collapsed(bool);
+
+impl Global for Collapsed {}
+
+pub fn collapsed(cx: &App) -> bool {
+    cx.try_global::<Collapsed>().is_some_and(|state| state.0)
+}
+
+fn sidebar_width(cx: &App) -> Pixels {
+    if collapsed(cx) { RAIL } else { SIDEBAR }
+}
+
+/// A largura que sobra para uma tela, sem o que ela deixa dos lados.
+pub fn room(window: &Window, cx: &App) -> f32 {
+    f32::from(window.viewport_size().width - sidebar_width(cx)) - PADDING * 2.
+}
 
 pub struct LoggedOut;
 
@@ -39,6 +65,8 @@ pub struct Shell {
     /// passa a outra, e cada uma volta para a de trás.
     pages: Vec<(Page, Subscription)>,
     types: Vec<MediaType>,
+    /// O mouse está em cima da barra, e a alça aparece.
+    near: bool,
     _places: [Subscription; 8],
 }
 
@@ -185,6 +213,7 @@ impl Shell {
                     settings::Event::SignedOut => cx.emit(LoggedOut),
                 },
             );
+        cx.set_global(Collapsed(Prefs::load(&client.data_dir).sidebar_collapsed));
         home.update(cx, |home, cx| home.load(cx));
         Self {
             client,
@@ -200,6 +229,7 @@ impl Shell {
             settings,
             pages: Vec::new(),
             types: Vec::new(),
+            near: false,
             _places: [
                 from_home,
                 from_library,
@@ -391,8 +421,50 @@ impl Shell {
         .detach();
     }
 
+    fn collapse(&mut self, cx: &mut Context<Self>) {
+        let next = !collapsed(cx);
+        cx.set_global(Collapsed(next));
+        Prefs::change(&self.client.data_dir, |prefs| {
+            prefs.sidebar_collapsed = next;
+        });
+        cx.notify();
+    }
+
+    /// Na borda, que é o que se move. Recolhida, ela é o caminho de volta e não some.
+    fn handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = cx.palette();
+        let closed = collapsed(cx);
+        let (label, glyph) = if closed {
+            (nav::EXPAND, "icons/chevron-right.svg")
+        } else {
+            (nav::COLLAPSE, "icons/chevron-left.svg")
+        };
+        let shown = closed || self.near;
+        pressable("collapse-sidebar", label, true, cx)
+            .absolute()
+            .top_4()
+            .left(sidebar_width(cx) - HANDLE / 2.)
+            .size(HANDLE)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_1()
+            .border_color(palette.line)
+            .bg(palette.card)
+            .occlude()
+            .tooltip(hint(label))
+            .when(!shown, |this| this.opacity(0.))
+            .hover(|style| style.opacity(1.).bg(palette.raised))
+            .focus_visible(|style| style.opacity(1.))
+            .child(icon(glyph, 14., palette.muted))
+            .on_click(cx.listener(|this, _, _, cx| this.collapse(cx)))
+    }
+
     fn account(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
+        let closed = collapsed(cx);
+        let username = self.user.username.clone();
         let shell = cx.entity();
         let role = if self.user.is_admin {
             account::ADMIN
@@ -408,48 +480,55 @@ impl Shell {
                 .text_color(color)
                 .child(text)
         };
-        Button::new("account")
+        let avatar = div()
+            .size_8()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(palette.raised)
+            .text_size(px(12.))
+            .text_color(palette.muted)
+            .children(initial.map(|letter| letter.to_uppercase().to_string()));
+        let button = Button::new("account")
             .ghost()
-            .w_full()
-            .h(px(52.))
-            .px_2()
-            .accessibility_label(account::MENU)
-            .child(
+            .accessibility_label(account::MENU);
+        let button = if closed {
+            button
+                .size_10()
+                .p_0()
+                .tooltip(username.clone())
+                .child(avatar)
+        } else {
+            button.w_full().h(px(52.)).px_2().child(
                 div()
                     .w_full()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .size_8()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(palette.raised)
-                            .text_size(px(12.))
-                            .text_color(palette.muted)
-                            .children(initial.map(|letter| letter.to_uppercase().to_string())),
-                    )
+                    .child(avatar)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(line(14., palette.ink, self.user.username.clone()))
+                            .child(line(14., palette.ink, username.clone()))
                             .child(line(12., palette.faint, role.to_owned())),
                     )
                     .child(icon("icons/chevrons-up-down.svg", 14., palette.faint)),
             )
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-                let shell = shell.clone();
-                menu.min_w(px(208.)).item(
+        };
+        button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            let shell = shell.clone();
+            menu.min_w(px(208.))
+                // Recolhida, a barra só mostra a inicial.
+                .when(closed, |menu| menu.label(username.clone()))
+                .item(
                     PopupMenuItem::new(account::LOG_OUT)
                         .icon(Icon::empty().path("log-out.svg"))
                         .on_click(move |_, _, cx| shell.update(cx, |this, cx| this.log_out(cx))),
                 )
-            })
+        })
     }
 
     fn destination(
@@ -457,8 +536,13 @@ impl Shell {
         (to, id, label, glyph): (Place, &'static str, &'static str, &'static str),
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        destination(id, label, glyph, self.place == to, cx)
-            .on_click(cx.listener(move |this, _, window, cx| this.go(to, window, cx)))
+        let on = self.place == to;
+        let item = if collapsed(cx) {
+            compact_destination(id, label, glyph, on, cx)
+        } else {
+            destination(id, label, glyph, on, cx)
+        };
+        item.on_click(cx.listener(move |this, _, window, cx| this.go(to, window, cx)))
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -477,43 +561,72 @@ impl Shell {
             ),
         ]
         .map(|destination| self.destination(destination, cx));
+        let closed = collapsed(cx);
+        let mark = icon("brand.svg", 22., palette.accent);
+        let name = div()
+            .text_size(px(16.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(app::NAME);
+        let account = div().min_w_0().child(self.account(cx));
+        let bell = div().flex_none().child(self.bell.clone());
+        // A conta não sai do lugar: recolhida, é o sino que vai para cima dela.
+        let foot = if closed {
+            div().flex_col().child(bell).child(account)
+        } else {
+            div().child(account.flex_1()).child(bell)
+        };
         div()
-            .w(SIDEBAR)
+            .id("sidebar")
+            .on_hover(cx.listener(|this, near, _, cx| {
+                this.near = *near;
+                cx.notify();
+            }))
+            .w(sidebar_width(cx))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
-            .p_4()
+            .map(|this| {
+                if closed {
+                    this.px_2().py_4()
+                } else {
+                    this.p_4()
+                }
+            })
             .border_r_1()
             .border_color(palette.line)
             .bg(palette.card)
             .child(
                 div()
                     .mb_8()
-                    .px_2()
+                    .h_6()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon("brand.svg", 22., palette.accent))
-                    .child(
-                        div()
-                            .text_size(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(app::NAME),
-                    ),
+                    .map(|this| {
+                        if closed {
+                            this.justify_center().child(mark)
+                        } else {
+                            this.px_2().child(mark).child(name)
+                        }
+                    }),
             )
-            .child(div().flex().flex_col().gap_1().children(destinations))
-            .child(div().flex_1().min_h_0().mt_6().child(self.pins.clone()))
             .child(
                 div()
-                    .pt_2()
+                    .flex()
+                    .flex_col()
+                    .when(closed, |this| this.items_center())
+                    .gap_1()
+                    .children(destinations),
+            )
+            .child(div().flex_1().min_h_0().mt_6().child(self.pins.clone()))
+            .child(
+                foot.pt_2()
                     .border_t_1()
                     .border_color(palette.line)
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .child(div().flex_1().min_w_0().child(self.account(cx)))
-                    .child(div().flex_none().child(self.bell.clone())),
+                    .gap_1(),
             )
     }
 }
@@ -524,6 +637,7 @@ impl Render for Shell {
             return self.settings.clone().into_any_element();
         }
         div()
+            .relative()
             .size_full()
             .flex()
             .child(self.sidebar(cx))
@@ -546,6 +660,7 @@ impl Render for Shell {
                         },
                     }),
             )
+            .child(self.handle(cx))
             .into_any_element()
     }
 }

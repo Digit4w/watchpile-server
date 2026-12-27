@@ -15,7 +15,7 @@ use crate::library::title::parts::back;
 use crate::library::{ROW_COVER, skeleton};
 use crate::page_rows::{measure, on_screen, visible};
 use crate::prefs::{Prefs, ViewMode};
-use crate::shell::SIDEBAR;
+use crate::shell::{PADDING, room};
 use crate::theme::ActivePalette as _;
 use crate::widgets::{notice, patiently};
 use add::AddTitles;
@@ -31,7 +31,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use watchpile_server::api::{Entry, MediaType, PileWithDetails, Status};
 
-const PADDING: f32 = 32.;
 /// O lado da capa da pilha: a altura de uma carta.
 const ART: Pixels = px(200.);
 
@@ -415,10 +414,6 @@ impl PilePage {
         self.load(cx);
     }
 
-    fn width(window: &Window) -> f32 {
-        f32::from(window.viewport_size().width - SIDEBAR) - PADDING * 2.
-    }
-
     /// O cabeçalho rolou para fora, e os controles ficam no topo.
     fn stuck(&self) -> bool {
         let top = self.controls_top.get();
@@ -427,7 +422,7 @@ impl PilePage {
 
     fn rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let grid = (!self.view.is_list())
-            .then(|| Grid::new(Self::width(window), self.view == ViewMode::CompactGrid));
+            .then(|| Grid::new(room(window, cx), self.view == ViewMode::CompactGrid));
         let columns = grid.map_or(1, |grid| grid.columns);
         let line = px(if self.view == ViewMode::List {
             56.
@@ -436,7 +431,7 @@ impl PilePage {
         });
         let (item, card, gap) = match grid {
             Some(grid) => (size(px(grid.slot), grid.card.height), grid.card, grid.gap),
-            None => (size(px(Self::width(window)), line), Size::default(), 0.),
+            None => (size(px(room(window, cx)), line), Size::default(), 0.),
         };
         let height = item.height + px(gap);
         self.lay_out(columns, item, gap, cx);
@@ -496,7 +491,7 @@ impl PilePage {
         }
         let content = div().flex_none().flex().flex_col().pt_4();
         match listed {
-            None if self.skeleton => content.child(skeleton(Self::width(window))),
+            None if self.skeleton => content.child(skeleton(room(window, cx))),
             None => content,
             Some(0) => content.child(self.nothing(cx)),
             Some(_) => {

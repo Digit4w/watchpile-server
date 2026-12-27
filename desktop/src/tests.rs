@@ -3758,3 +3758,87 @@ fn a_big_log_downloads_whole(cx: &mut TestAppContext) {
     assert!(client.log_files().unwrap().1.len() > big.len());
     backend.close().unwrap();
 }
+
+#[gpui_kit::test]
+fn the_sidebar_gives_its_room_to_the_library(cx: &mut TestAppContext) {
+    let dir = TempDir::new("sidebar");
+    let (backend, client) = signed_in(&dir, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let pile = client.create_pile("Conforto").unwrap().id;
+    client.edit_pile(pile, json!({ "pinned": true })).unwrap();
+    let titles: Vec<usize> = (0..12)
+        .map(|at| add(&client, "movie", &format!("Title {at}"), None))
+        .collect();
+    let first_row = move |window: &Window| {
+        let top = titles
+            .iter()
+            .filter_map(|id| window.try_find(("entry", *id)))
+            .map(|card| card.bounds().top())
+            .reduce(Pixels::min)
+            .unwrap();
+        titles
+            .iter()
+            .filter_map(|id| window.try_find(("entry", *id)))
+            .filter(|card| card.bounds().top() == top)
+            .count()
+    };
+    // A alça fica no meio da borda.
+    let edge = |window: &Window| window.find("collapse-sidebar").bounds().center().x;
+    let at = size(px(1100.), px(800.));
+    let window = open_at(at, &backend, cx);
+    let mut before = 0;
+    update(window, cx, |window, cx| {
+        before = first_row(window);
+        assert_eq!(edge(window), px(240.));
+        assert_eq!(
+            window.find("collapse-sidebar").label(),
+            Some("Collapse sidebar")
+        );
+        window.click("collapse-sidebar", cx);
+    });
+
+    let rail = |window: &Window| {
+        assert_eq!(edge(window), px(64.));
+        assert_eq!(
+            window.find("collapse-sidebar").label(),
+            Some("Expand sidebar")
+        );
+        // Sem o nome à vista, ele continua dito a quem não vê a tela.
+        assert_eq!(window.find("nav-library").label(), Some("Library"));
+        assert_eq!(
+            window.find(("pinned", pile as usize)).label(),
+            Some("Conforto")
+        );
+        // O sino passa para cima da conta, que não sai do lugar.
+        let bell = window.find("bell").bounds();
+        assert!(bell.bottom() <= window.find("account").bounds().top());
+    };
+    update(window, cx, |window, cx| {
+        rail(window);
+        assert_eq!(window.find("nav-library").selected(), Some(true));
+        assert_eq!(first_row(window), before + 1);
+        window.click(("pinned", pile as usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("pile-title").label(), Some("Conforto"));
+        window.click("nav-settings", cx);
+    });
+    // As configurações têm a coluna delas, e a barra volta como estava.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("collapse-sidebar").is_none());
+        window.click("leave-settings", cx);
+    });
+    update(window, cx, |window, _| rail(window));
+
+    // A escolha é deste computador, e vale na próxima vez que ele abrir.
+    let again = open_at(at, &backend, cx);
+    update(again, cx, |window, cx| {
+        rail(window);
+        window.click("collapse-sidebar", cx);
+    });
+    update(again, cx, |window, _| {
+        assert_eq!(edge(window), px(240.));
+    });
+    assert!(!crate::prefs::Prefs::load(&client.data_dir).sidebar_collapsed);
+    backend.close().unwrap();
+}

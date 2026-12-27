@@ -12,7 +12,7 @@ pub mod title;
 use crate::client::{Client, Failure, Filters, Result};
 use crate::copy::{error, library as copy};
 use crate::prefs::{Prefs, ViewMode};
-use crate::shell::SIDEBAR;
+use crate::shell::{PADDING, room};
 use crate::theme::{ActivePalette as _, RADIUS_MD};
 use crate::widgets::{TYPING, notice, patiently};
 use entry::column_labels;
@@ -30,7 +30,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use watchpile_server::api::{Entry, MediaType, Sort};
 
-const PADDING: f32 = 32.;
 /// A capa de uma linha da lista.
 pub const ROW_COVER: Size<Pixels> = size(px(36.), px(54.));
 
@@ -259,17 +258,13 @@ impl Library {
         self.shelf.read(cx).vocabulary.offered(chosen)
     }
 
-    fn width(window: &Window) -> f32 {
-        f32::from(window.viewport_size().width - SIDEBAR) - PADDING * 2.
-    }
-
-    fn grid(&self, window: &Window) -> Option<Grid> {
+    fn grid(&self, window: &Window, cx: &App) -> Option<Grid> {
         (!self.view.is_list())
-            .then(|| Grid::new(Self::width(window), self.view == ViewMode::CompactGrid))
+            .then(|| Grid::new(room(window, cx), self.view == ViewMode::CompactGrid))
     }
 
     fn rows(&self, window: &Window, cx: &App) -> usize {
-        let columns = self.grid(window).map_or(1, |grid| grid.columns);
+        let columns = self.grid(window, cx).map_or(1, |grid| grid.columns);
         self.shelf.read(cx).len().div_ceil(columns)
     }
 
@@ -279,7 +274,7 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let (grid, view) = (self.grid(window), self.view);
+        let (grid, view) = (self.grid(window, cx), self.view);
         let width = window.viewport_size().width;
         self.shelf.update(cx, |shelf, cx| {
             let rows = match grid {
@@ -339,7 +334,7 @@ impl Render for Library {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.header(Self::width(window), window, cx))
+            .child(self.header(room(window, cx), window, cx))
             .child(
                 div()
                     .flex_1()
@@ -348,7 +343,7 @@ impl Render for Library {
                     .flex_col()
                     .pt_4()
                     .when(self.skeleton, |this| {
-                        this.child(skeleton(Self::width(window)).px(px(PADDING)))
+                        this.child(skeleton(room(window, cx)).px(px(PADDING)))
                     })
                     .when(
                         self.failed || self.shelf.read(cx).entries.is_some() && !listing,
