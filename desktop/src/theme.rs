@@ -1,7 +1,9 @@
 //! As cores vêm do `tokens.css`, lido na compilação. Ele é cópia do client web,
 //! como o de lá é cópia do `design/`: mudou num, copia nos outros.
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
+use std::time::Duration;
 
 const TOKENS: &str = include_str!("../tokens.css");
 
@@ -35,6 +37,11 @@ impl ActivePalette for App {
 pub const RADIUS_SM: Pixels = px(10.);
 pub const RADIUS_MD: Pixels = px(12.);
 pub const RADIUS_LG: Pixels = px(16.);
+
+/// `--motion-chrome`, na curva `--ease-chrome`.
+pub fn chrome_motion() -> Animation {
+    Animation::new(Duration::from_millis(220)).with_easing(cubic_bezier(0.2, 0., 0., 1.))
+}
 
 /// `--opacity-disabled`.
 pub const DISABLED: f32 = 0.7;

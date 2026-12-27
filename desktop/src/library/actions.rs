@@ -6,7 +6,7 @@ use super::shelf::{Event, Shelf};
 use crate::assets::icon;
 use crate::copy::{entry as copy, library};
 use crate::theme::ActivePalette as _;
-use crate::widgets::{Action, chip, hint, menu_back, menu_item, menu_separator, pressable};
+use crate::widgets::{Action, chip, confirm, hint, menu_back, menu_item, menu_separator};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -114,6 +114,7 @@ impl Shelf {
         let owner = shelf.clone();
         match panel {
             Some(Panel::Confirm) => confirm(
+                &copy::REMOVING,
                 this.saving.contains(&id),
                 back,
                 move |_, _, cx| owner.update(cx, |this, cx| this.remove(id, cx)),
@@ -379,62 +380,6 @@ pub fn piles(
         .gap_1()
         .child(menu_back(cx).on_click(back))
         .children(picker)
-}
-
-pub fn confirm(
-    busy: bool,
-    cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> Div {
-    let palette = cx.palette();
-    div()
-        .p_2()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .text_size(px(14.))
-                .font_weight(FontWeight::MEDIUM)
-                .child(copy::REMOVE_TITLE),
-        )
-        .child(
-            div()
-                .text_size(px(12.))
-                .text_color(palette.muted)
-                .child(copy::REMOVE_BODY),
-        )
-        .child(
-            div()
-                .mt_2()
-                .flex()
-                .justify_end()
-                .gap_2()
-                .text_size(px(12.))
-                .child(
-                    pressable("cancel", copy::CANCEL, true, cx)
-                        .px_2p5()
-                        .py_1p5()
-                        .text_color(palette.muted)
-                        .hover(|style| style.bg(palette.raised).text_color(palette.ink))
-                        .child(copy::CANCEL)
-                        .on_click(cancel),
-                )
-                .child(
-                    pressable("confirm-remove", copy::REMOVE_CONFIRM, !busy, cx)
-                        .px_2p5()
-                        .py_1p5()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.danger)
-                        .bg(palette.danger.opacity(0.1))
-                        .child(copy::REMOVE_CONFIRM)
-                        .when(!busy, |this| {
-                            this.hover(|style| style.bg(palette.danger.opacity(0.2)))
-                                .on_click(remove)
-                        }),
-                ),
-        )
 }
 
 #[cfg(test)]

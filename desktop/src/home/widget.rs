@@ -1,10 +1,11 @@
 //! Um widget: o nome, e as obras do recorte dele numa lista, em cartas ou numa fita.
 use super::layout::{GAP, HEADER, HEADER_GAP, INSET};
+use super::settings::Panel;
 use crate::client::Client;
 use crate::copy::{error, home as copy};
 use crate::library::fit::Grid;
 use crate::library::shelf::{Shelf, Vocabulary};
-use crate::theme::{ActivePalette as _, RADIUS_LG};
+use crate::theme::{ActivePalette as _, RADIUS_LG, chrome_motion};
 use crate::widgets::hint;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,10 +21,11 @@ const LINE_COVER: Size<Pixels> = size(px(36.), px(54.));
 const CARD: Size<Pixels> = size(px(133.33), px(200.));
 
 pub struct Tile {
-    client: Client,
+    pub client: Client,
     pub widget: Widget,
-    /// De onde as obras vêm: as pilhas, ou a biblioteca.
-    source: String,
+    /// O nome que se mandou gravar por último.
+    pub name: Option<String>,
+    pub piles: Arc<[Pile]>,
     pub shelf: Entity<Shelf>,
     failed: bool,
     /// O lugar que a Home deu a ele.
@@ -33,6 +35,14 @@ pub struct Tile {
     /// Onde a rolagem de dentro estava no último giro da roda.
     rolled: Rc<Cell<Point<Pixels>>>,
     loading: Task<()>,
+    pub editing: bool,
+    pub panel: Option<Panel>,
+    /// Quantas mudanças do widget estão no ar.
+    pub saving: usize,
+    pub writing: Task<()>,
+    /// A última não se gravou.
+    pub unsaved: bool,
+    pub leaving: bool,
     _shelf: Subscription,
 }
 
@@ -41,8 +51,9 @@ impl Tile {
         let shelf = cx.new(|cx| Shelf::new(client.clone(), cx));
         Self {
             client,
+            name: widget.title.clone(),
             widget,
-            source: String::new(),
+            piles: Arc::new([]),
             _shelf: cx.observe(&shelf, |_, _, cx| cx.notify()),
             shelf,
             failed: false,
@@ -51,6 +62,12 @@ impl Tile {
             strip: ScrollHandle::new(),
             rolled: Rc::default(),
             loading: Task::ready(()),
+            editing: false,
+            panel: None,
+            saving: 0,
+            writing: Task::ready(()),
+            unsaved: false,
+            leaving: false,
         }
     }
 
@@ -58,23 +75,37 @@ impl Tile {
     pub fn set(
         &mut self,
         widget: Widget,
-        piles: &[Pile],
+        piles: Arc<[Pile]>,
         vocabulary: Arc<Vocabulary>,
         cx: &mut Context<Self>,
     ) {
-        let names = piles
-            .iter()
-            .filter(|pile| widget.pile_ids.contains(&pile.id));
-        let names: Vec<_> = names.map(|pile| pile.name.as_str()).collect();
-        self.source = if names.is_empty() {
+        self.piles = piles;
+        self.shelf
+            .update(cx, |shelf, _| shelf.vocabulary = vocabulary);
+        self.become_widget(widget, cx);
+    }
+
+    pub fn become_widget(&mut self, widget: Widget, cx: &mut Context<Self>) {
+        // Um nome que ainda vai se gravar não volta atrás.
+        if self.saving == 0 {
+            self.name.clone_from(&widget.title);
+        }
+        self.widget = widget;
+        self.load(cx);
+    }
+
+    /// De onde as obras vêm: as pilhas, ou a biblioteca.
+    fn source(&self) -> String {
+        let piles = self.piles.iter();
+        let names: Vec<_> = piles
+            .filter(|pile| self.widget.pile_ids.contains(&pile.id))
+            .map(|pile| pile.name.as_str())
+            .collect();
+        if names.is_empty() {
             copy::WHOLE_LIBRARY.to_owned()
         } else {
             names.join(" · ")
-        };
-        self.widget = widget;
-        self.shelf
-            .update(cx, |shelf, _| shelf.vocabulary = vocabulary);
-        self.load(cx);
+        }
     }
 
     /// Relê as obras, com as de antes na tela até a resposta chegar.
@@ -106,8 +137,8 @@ impl Tile {
         self.shelf.update(cx, |shelf, cx| shelf.forget(id, cx));
     }
 
-    fn header(&self, cx: &App) -> impl IntoElement {
-        let derived = format!("{} · {}", copy::kind(self.widget.r#type), self.source);
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let derived = format!("{} · {}", copy::kind(self.widget.r#type), self.source());
         let name = self.widget.title.clone().unwrap_or_else(|| derived.clone());
         div()
             .h(px(HEADER))
@@ -115,9 +146,11 @@ impl Tile {
             .flex_none()
             .flex()
             .items_center()
+            .gap_2()
             .child(
                 div()
                     .id("name")
+                    .flex_1()
                     .min_w_0()
                     .truncate()
                     .role(Role::Heading)
@@ -129,6 +162,7 @@ impl Tile {
                     .child(name.to_uppercase())
                     .test_support(),
             )
+            .when(self.editing, |this| this.child(self.controls(cx)))
     }
 
     fn inside(&self) -> Size<Pixels> {
@@ -262,8 +296,11 @@ impl Render for Tile {
             (None, Some(count)) => Some(self.list(count, cx)),
             (None, None) => None,
         };
+        let leaving = self.leaving;
+        let motion = if leaving { "leave" } else { "enter" };
         div()
             .id(("widget", self.widget.id as usize))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -282,6 +319,10 @@ impl Render for Tile {
             .child(self.header(cx))
             .child(div().flex_1().min_h_0().children(content))
             .test_support()
+            .with_animation(motion, chrome_motion(), move |this, done| {
+                let shown = if leaving { 1. - done } else { done };
+                this.opacity(shown).top(px(4. * (1. - shown)))
+            })
     }
 }
 

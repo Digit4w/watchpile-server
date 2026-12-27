@@ -163,19 +163,19 @@ impl FromSql for Kind {
 /// Campo desconhecido é recusado: um filtro que ninguém aplica pareceria aplicado.
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Filter {
+pub struct Filter {
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    media_type: Option<Vec<String>>,
+    pub media_type: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    status: Option<Vec<Status>>,
+    pub status: Option<Vec<Status>>,
 }
 
 impl Filter {

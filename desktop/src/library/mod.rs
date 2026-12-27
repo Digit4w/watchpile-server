@@ -227,7 +227,7 @@ impl Library {
 
     /// Os tipos que se oferecem, com o do filtro entre eles.
     fn offered(&self, cx: &App) -> Vec<MediaType> {
-        let chosen = self.filters.media_type.as_deref();
+        let chosen = self.filters.media_type.as_slice();
         self.shelf.read(cx).vocabulary.offered(chosen)
     }
 

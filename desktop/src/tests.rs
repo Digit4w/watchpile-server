@@ -6,7 +6,8 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use watchpile_server::api::{Credentials, Sort, Status};
+use std::time::Duration;
+use watchpile_server::api::{Credentials, Kind, Sort, Status};
 
 /// Pasta que some no fim do teste.
 struct TempDir(PathBuf);
@@ -1091,6 +1092,7 @@ fn says_why_a_title_cannot_be_linked(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn shows_each_widget_with_its_own_slice(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
     let dir = TempDir::new("home");
     let (backend, client) = signed_in(&dir, cx);
     let frieren = add(&client, "anime", "Frieren", Some(28));
@@ -1162,6 +1164,137 @@ fn shows_each_widget_with_its_own_slice(cx: &mut TestAppContext) {
     });
     update(window, cx, |window, _| {
         assert!(window.find(("widget", all)).visible());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn arranges_the_home(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let dir = TempDir::new("home-edit");
+    let (backend, client) = signed_in(&dir, cx);
+    let frieren = add(&client, "anime", "Frieren", Some(28));
+    let berserk = add(&client, "manga", "Berserk", None);
+    let pile = client.create_pile("Weekend").unwrap().id;
+    client.set_in_pile(berserk as i64, pile, true).unwrap();
+
+    let window = open_app(size(px(1280.), px(900.)), &backend, cx);
+    // A Home vazia leva direto ao painel.
+    update(window, cx, |window, cx| {
+        window.click("add-first-widget", cx)
+    });
+    update(window, cx, |window, cx| {
+        window.click(("add", Kind::Grid as usize), cx);
+    });
+    let [first] = &client.widgets().unwrap()[..] else {
+        panic!("one widget");
+    };
+    assert_eq!((first.r#type, first.w, first.h), (Kind::Grid, 6, 4));
+    // O próximo entra embaixo.
+    update(window, cx, |window, cx| {
+        window.click(("add", Kind::List as usize), cx);
+    });
+    let widgets = client.widgets().unwrap();
+    assert_eq!((widgets[1].r#type, widgets[1].y), (Kind::List, 4));
+    let (grid, list) = (widgets[0].id as usize, widgets[1].id as usize);
+    let state = |id: usize| {
+        let widgets = client.widgets().unwrap();
+        widgets.into_iter().find(|widget| widget.id == id as i64)
+    };
+
+    update(window, cx, |window, cx| {
+        window.within(("widget", grid)).click("configure", cx);
+    });
+    // Nome e recorte, um atrás do outro: nenhum se perde.
+    update(window, cx, |window, cx| {
+        window.activate_window();
+        window.click("widget-name", cx);
+        window.input("Tonight", cx);
+    });
+    update(window, cx, |window, cx| {
+        window.click(("source", pile as usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        window.click(("status", Status::Completed as usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("type-manga", cx));
+    update(window, cx, |window, cx| {
+        let down = ScrollDelta::Pixels(point(px(0.), px(-500.)));
+        window.scroll(("status", Status::Completed as usize), down, cx);
+    });
+    update(window, cx, |window, cx| {
+        window.click(("limit", 5usize), cx);
+    });
+    let saved = state(grid).unwrap();
+    assert_eq!(saved.title.as_deref(), Some("Tonight"));
+    assert_eq!(saved.pile_ids, [pile]);
+    assert_eq!(saved.item_count, Some(5));
+    assert_eq!(
+        saved.filter,
+        json!({ "status": ["completed"], "mediaType": ["manga"] })
+    );
+    update(window, cx, |window, cx| {
+        assert!(
+            window
+                .within(("widget", grid))
+                .try_find(("entry", berserk))
+                .is_none()
+        );
+        window.click(("status", Status::Completed as usize), cx);
+    });
+    assert_eq!(
+        state(grid).unwrap().filter,
+        json!({ "mediaType": ["manga"] })
+    );
+    update(window, cx, |window, _| {
+        let widget = window.within(("widget", grid));
+        assert_eq!(widget.find("name").label(), Some("Tonight"));
+        assert!(widget.try_find(("entry", berserk)).is_some());
+        assert!(widget.try_find(("entry", frieren)).is_none());
+    });
+
+    // Sair do modo grava o nome que ficou no campo.
+    update(window, cx, |window, cx| {
+        window.scroll(
+            "type-manga",
+            ScrollDelta::Pixels(point(px(0.), px(500.))),
+            cx,
+        );
+    });
+    update(window, cx, |window, cx| {
+        window.click("widget-name", cx);
+        for _ in "Tonight".chars() {
+            window.press("backspace", cx);
+        }
+    });
+    update(window, cx, |window, cx| {
+        window.click("done-editing", cx);
+    });
+    assert_eq!(state(grid).unwrap().title, None);
+    update(window, cx, |window, cx| {
+        assert!(
+            window
+                .within(("widget", list))
+                .try_find("configure")
+                .is_none()
+        );
+        window.click("edit-layout", cx);
+    });
+
+    update(window, cx, |window, cx| {
+        window.within(("widget", list)).click("remove-widget", cx);
+    });
+    update(window, cx, |window, cx| window.click("cancel", cx));
+    assert!(state(list).is_some());
+    update(window, cx, |window, cx| {
+        window.within(("widget", list)).click("remove-widget", cx);
+    });
+    update(window, cx, |window, cx| window.click("confirm-remove", cx));
+    assert!(state(list).is_none());
+    cx.executor().advance_clock(Duration::from_millis(300));
+    update(window, cx, |window, _| {
+        assert!(window.try_find(("widget", list)).is_none());
+        assert!(window.try_find(("widget", grid)).is_some());
     });
     backend.close().unwrap();
 }

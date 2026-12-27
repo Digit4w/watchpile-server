@@ -5,7 +5,7 @@ pub use crate::{
     features::{
         auth::Credentials,
         entries::{Entry, History, Link, Sort, Status},
-        home_widgets::{Kind, Widget},
+        home_widgets::{Filter, Kind, Widget},
         media_types::MediaType,
         piles::Pile,
         preferences::Visibility,
