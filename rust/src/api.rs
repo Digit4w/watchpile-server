@@ -6,6 +6,7 @@ pub use crate::{
         auth::Credentials,
         entries::{Entry, Link, Sort, Status},
         media_types::MediaType,
+        piles::Pile,
         preferences::Visibility,
         setup,
     },

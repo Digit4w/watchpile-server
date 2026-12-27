@@ -1,5 +1,6 @@
 //! As peças que mais de uma tela usa.
 use crate::assets::icon;
+use crate::copy::library::BACK;
 use crate::theme::{ActivePalette as _, DISABLED, RADIUS_LG, RADIUS_SM};
 use gpui_kit::base::ObservedElement;
 use gpui_kit::component::tooltip::Tooltip;
@@ -69,7 +70,7 @@ pub fn chip(
         .when(!on && enabled, |this| {
             this.hover(|style| style.bg(palette.raised))
         })
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
 }
 
 pub fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
@@ -144,6 +145,22 @@ pub fn menu_item(
         })
         .child(icon(glyph, 15., color))
         .child(label)
+}
+
+/// Volta da lista que abriu no lugar da raiz do menu.
+pub fn menu_back(cx: &App) -> Pressable {
+    let palette = cx.palette();
+    pressable("menu-back", BACK, true, cx)
+        .h_9()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .text_size(px(14.))
+        .text_color(palette.muted)
+        .hover(|style| style.bg(palette.raised).text_color(palette.ink))
+        .child(icon("icons/chevron-left.svg", 14., palette.muted))
+        .child(BACK)
 }
 
 pub fn menu_section(label: &'static str, cx: &App) -> Div {

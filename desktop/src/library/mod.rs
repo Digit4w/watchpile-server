@@ -4,6 +4,7 @@ mod entry;
 mod fit;
 mod form;
 mod header;
+mod piles;
 
 use crate::art::Covers;
 use crate::client::{Client, Failure, Filters, Result};

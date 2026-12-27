@@ -2,9 +2,11 @@
 //! painel, e o menu `⋯`.
 use super::Library;
 use super::entry::{EntryView, STATUSES};
+use super::piles::PilePicker;
+use crate::assets::icon;
 use crate::copy::{entry as copy, library};
 use crate::theme::ActivePalette as _;
-use crate::widgets::{Action, chip, hint, menu_item, menu_separator, pressable};
+use crate::widgets::{Action, chip, hint, menu_back, menu_item, menu_separator, pressable};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -20,6 +22,7 @@ const WIDTH: Pixels = px(256.);
 pub enum Panel {
     Tracking,
     Menu,
+    Piles,
     /// Apagar a obra leva o histórico junto, então pergunta antes.
     Confirm,
 }
@@ -30,6 +33,7 @@ pub struct Open {
     pub panel: Panel,
     /// O campo do progresso, enquanto o painel dele está aberto.
     target: Option<(Entity<InputState>, Subscription)>,
+    piles: Option<Entity<PilePicker>>,
 }
 
 /// O campo pede onde a pessoa está. O servidor recebe quanto falta até lá, e
@@ -63,7 +67,14 @@ impl Library {
                 });
                 (input, changed)
             });
-        self.open = Some(Open { id, panel, target });
+        let piles = (panel == Panel::Piles)
+            .then(|| cx.new(|cx| PilePicker::new(self.client.clone(), Some(id), window, cx)));
+        self.open = Some(Open {
+            id,
+            panel,
+            target,
+            piles,
+        });
         cx.notify();
     }
 
@@ -137,6 +148,7 @@ impl EntryView<'_> {
             .p_1()
             .content(move |_, _, cx| match panel {
                 Some(Panel::Confirm) => confirm(&content, id, cx).into_any_element(),
+                Some(Panel::Piles) => piles(&content, id, cx).into_any_element(),
                 _ => menu(&content, id, cx).into_any_element(),
             })
     }
@@ -251,12 +263,26 @@ fn menu(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<
     } else {
         copy::REFRESH
     };
-    let [edit, refresh, remove] = [(); 3].map(|()| library.clone());
+    let [edit, stack, refresh, remove] = [(); 4].map(|()| library.clone());
     div()
         .child(
             menu_item("edit", "icons/pencil.svg", copy::EDIT, Action::Ready, cx).on_click(
                 move |_, window, cx| edit.update(cx, |this, cx| this.edit(id, window, cx)),
             ),
+        )
+        .child(
+            menu_item(
+                "add-to-pile",
+                "pile-add.svg",
+                copy::ADD_TO_PILE,
+                Action::Ready,
+                cx,
+            )
+            .child(div().flex_1())
+            .child(icon("icons/chevron-right.svg", 12., cx.palette().muted))
+            .on_click(move |_, window, cx| {
+                stack.update(cx, |this, cx| this.show(id, Panel::Piles, window, cx));
+            }),
         )
         .child(
             menu_item("refresh", "icons/refresh-cw.svg", label, action, cx)
@@ -283,6 +309,20 @@ fn menu(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<
                 remove.update(cx, |this, cx| this.show(id, Panel::Confirm, window, cx));
             }),
         )
+}
+
+fn piles(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<> {
+    let picker = library.read(cx).open.as_ref();
+    let picker = picker.and_then(|open| open.piles.clone());
+    let back = library.clone();
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(menu_back(cx).on_click(move |_, window, cx| {
+            back.update(cx, |this, cx| this.show(id, Panel::Menu, window, cx));
+        }))
+        .children(picker)
 }
 
 fn confirm(library: &Entity<Library>, id: i64, cx: &App) -> impl IntoElement + use<> {

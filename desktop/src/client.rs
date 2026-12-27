@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ureq::http::{Response, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Credentials, Entry, Link, MediaType, Sort, Status, User, Visibility, setup,
+    Credentials, Entry, Link, MediaType, Pile, Sort, Status, User, Visibility, setup,
 };
 
 #[derive(Debug)]
@@ -192,6 +192,28 @@ impl Client {
 
     pub fn links(&self, id: i64) -> Result<Vec<Link>> {
         self.get(&format!("/api/entries/{id}/links"))
+    }
+
+    pub fn piles(&self) -> Result<Vec<Pile>> {
+        self.get("/api/piles")
+    }
+
+    pub fn piles_of(&self, entry: i64) -> Result<Vec<Pile>> {
+        self.get(&format!("/api/entries/{entry}/piles"))
+    }
+
+    pub fn create_pile(&self, name: &str) -> Result<Pile> {
+        read(self.post("/api/piles", json!({ "name": name }))?)
+    }
+
+    pub fn set_in_pile(&self, entry: i64, pile: i64, member: bool) -> Result<()> {
+        let path = format!("/api/piles/{pile}/entries");
+        if member {
+            self.post(&path, json!({ "entryId": entry }))?;
+            Ok(())
+        } else {
+            self.delete(&format!("{path}/{entry}"))
+        }
     }
 
     /// Relê a obra no provedor: o total, a capa e o que a tela dela mostra.
