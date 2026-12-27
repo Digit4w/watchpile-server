@@ -8,7 +8,8 @@
       "!**/dist",
       "!**/node_modules",
       "!**/*.db*",
-      "!**/db/migrations/meta"
+      "!**/db/migrations/meta",
+      "!desktop"
     ]
   },
   "formatter": {
@@ -23,11 +24,6 @@
       "semicolons": "asNeeded",
       "trailingCommas": "all",
       "arrowParentheses": "always"
-    }
-  },
-  "css": {
-    "parser": {
-      "tailwindDirectives": true
     }
   },
   "assist": {
