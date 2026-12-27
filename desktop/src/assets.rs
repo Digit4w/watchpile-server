@@ -16,6 +16,8 @@ const OURS: &[(&str, &[u8])] = ours![
     "pile",
     "pile-add",
     "rating",
+    "resize-left",
+    "resize-right",
     "view-compact-grid",
     "view-compact-list",
     "view-grid",

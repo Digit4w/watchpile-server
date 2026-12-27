@@ -26,7 +26,7 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | `/library` | quatro modos, busca, filtros, ordenação, `+`/`−`, progresso exato, status, adicionar, editar, pôr em pilha, reler do provedor, remover e capas | |
 | `/library/:id` | progresso, tempo, status, nota, notas, pilhas, o que o provedor diz da obra, links, temporadas e episódios, obras relacionadas e parecidas, vincular a um provedor, ver a obra por outro antes de trocar, desvincular, e as mesmas ações do menu da carta | |
 | `/search/:provider/:id` | a mesma página, só com o que o provedor diz, e adicionar à biblioteca | |
-| `/` (Home) | os widgets de lista, grade e fita, com as ações das obras, e adicionar, configurar e remover widgets | arrastar e redimensionar widgets, e reordenar as obras de um |
+| `/` (Home) | os widgets de lista, grade e fita, com as ações das obras, e adicionar, configurar, arrastar, redimensionar e remover widgets | reordenar as obras de um widget |
 | `/piles`, `/piles/:id` | | tudo |
 | `/search` | | tudo |
 | `/notifications` | | tudo |

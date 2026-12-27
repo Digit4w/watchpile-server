@@ -2,7 +2,7 @@ use crate::{app::Watchpile, backend::Backend, client::Client, client::Filters, t
 // O `*` do kit traz um `test` que esconderia este.
 use core::prelude::v1::test;
 use gpui_kit::base::Root;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -1296,5 +1296,104 @@ fn arranges_the_home(cx: &mut TestAppContext) {
         assert!(window.try_find(("widget", list)).is_none());
         assert!(window.try_find(("widget", grid)).is_some());
     });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn moves_and_resizes_widgets(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let dir = TempDir::new("home-drag");
+    let (backend, client) = signed_in(&dir, cx);
+    let widget = |widget| client.add_widget(widget).unwrap().id as usize;
+    let list = widget(json!({ "type": "list", "w": 12, "h": 4 }));
+    let grid = widget(json!({ "type": "grid", "y": 4, "w": 12, "h": 4 }));
+    let layout = || {
+        let widgets = client.widgets().unwrap();
+        let places = widgets.iter().map(|at| [at.x, at.y, at.w, at.h]);
+        places.collect::<Vec<_>>()
+    };
+
+    // A grade tem 976px: cada coluna, com o vão, ocupa pouco mais de 82.
+    let window = open_app(size(px(1280.), px(1000.)), &backend, cx);
+    let drag = |cx: &mut TestAppContext, widget, handle: &'static str, by| {
+        update(window, cx, |window, cx| {
+            let from = window.within(("widget", widget)).find(handle);
+            let from = from.bounds().center();
+            window.drag(from, from + by, cx);
+        });
+    };
+    update(window, cx, |window, cx| {
+        let list = window.within(("widget", list));
+        assert!(list.try_find("drag-widget").is_none());
+        assert!(list.try_find("resize-right").is_none());
+        window.click("edit-layout", cx);
+    });
+
+    // Um entra na linha do outro, e os dois a dividem.
+    drag(cx, grid, "drag-widget", point(px(400.), px(-288.)));
+    assert_eq!(layout(), [[0, 0, 6, 4], [6, 0, 6, 4]]);
+    // Trocam de ordem.
+    drag(cx, list, "drag-widget", point(px(500.), px(0.)));
+    assert_eq!(layout(), [[6, 0, 6, 4], [0, 0, 6, 4]]);
+    // Encolher abre espaço, e crescer para a esquerda o ocupa.
+    drag(cx, grid, "resize-right", point(px(-165.), px(0.)));
+    assert_eq!(layout(), [[6, 0, 6, 4], [0, 0, 4, 4]]);
+    drag(cx, list, "resize-left", point(px(-400.), px(150.)));
+    assert_eq!(layout(), [[4, 0, 8, 6], [0, 0, 4, 4]]);
+    // A altura da grade só para em fileira inteira de cartas.
+    drag(cx, grid, "resize-right", point(px(0.), px(150.)));
+    assert_eq!(layout()[1], [0, 0, 4, 4]);
+    drag(cx, grid, "resize-right", point(px(0.), px(220.)));
+    assert_eq!(layout()[1], [0, 0, 4, 7]);
+
+    // Com Esc no meio, nada muda.
+    let press = |cx: &mut TestAppContext, by| {
+        update(window, cx, |window, cx| {
+            let from = window.within(("widget", list)).find("drag-widget");
+            let from = from.bounds().center();
+            window.pointer_down(from, MouseButton::Left, cx);
+            for step in [0.5, 1.] {
+                let position = from + by * step;
+                let event = MouseMoveEvent {
+                    position,
+                    pressed_button: Some(MouseButton::Left),
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseMove(event), cx);
+                window.render_frame(cx);
+            }
+        });
+    };
+    let before = layout();
+    press(cx, point(px(-500.), px(0.)));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("landing").is_some());
+        window.press("escape", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("landing").is_none());
+        window.pointer_up(point(px(400.), px(200.)), MouseButton::Left, cx);
+    });
+    assert_eq!(layout(), before);
+
+    // Do painel para a grade, no lugar em que se solta.
+    update(window, cx, |window, cx| window.click("add-widget", cx));
+    update(window, cx, |window, cx| {
+        let from = window.find(("add", Kind::Scroll as usize)).bounds();
+        let to = window.find(("widget", grid)).bounds();
+        let onto = point(to.center().x, to.origin.y + px(30.));
+        window.drag(from.center(), onto, cx);
+    });
+    let dropped = layout();
+    assert_eq!(dropped.len(), 3);
+    assert_eq!(dropped.iter().map(|at| at[2]).collect::<Vec<_>>(), [4; 3]);
+    assert!(dropped.iter().all(|at| at[1] == 0));
+    // Solto em cima do próprio painel, não nasce nada.
+    update(window, cx, |window, cx| {
+        let from = window.find(("add", Kind::Scroll as usize)).bounds();
+        let to = window.find(("add", Kind::List as usize)).bounds();
+        window.drag(from.center(), to.center(), cx);
+    });
+    assert_eq!(layout().len(), 3);
     backend.close().unwrap();
 }

@@ -1,6 +1,10 @@
 //! Um widget: o nome, e as obras do recorte dele numa lista, em cartas ou numa fita.
+use super::Home;
+use super::arrange::Side;
+use super::gesture::{Grip, Held, Nothing};
 use super::layout::{GAP, HEADER, HEADER_GAP, INSET};
 use super::settings::Panel;
+use crate::assets::icon;
 use crate::client::Client;
 use crate::copy::{error, home as copy};
 use crate::library::fit::Grid;
@@ -21,6 +25,7 @@ const LINE_COVER: Size<Pixels> = size(px(36.), px(54.));
 const CARD: Size<Pixels> = size(px(133.33), px(200.));
 
 pub struct Tile {
+    pub home: WeakEntity<Home>,
     pub client: Client,
     pub widget: Widget,
     /// O nome que se mandou gravar por último.
@@ -43,13 +48,21 @@ pub struct Tile {
     /// A última não se gravou.
     pub unsaved: bool,
     pub leaving: bool,
+    /// Onde o botão do mouse desceu numa alça.
+    pressed: Point<Pixels>,
     _shelf: Subscription,
 }
 
 impl Tile {
-    pub fn new(client: Client, widget: Widget, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        home: WeakEntity<Home>,
+        client: Client,
+        widget: Widget,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let shelf = cx.new(|cx| Shelf::new(client.clone(), cx));
         Self {
+            home,
             client,
             name: widget.title.clone(),
             widget,
@@ -68,6 +81,7 @@ impl Tile {
             writing: Task::ready(()),
             unsaved: false,
             leaving: false,
+            pressed: Point::default(),
         }
     }
 
@@ -147,6 +161,7 @@ impl Tile {
             .flex()
             .items_center()
             .gap_2()
+            .when(self.editing, |this| this.child(self.handle(cx)))
             .child(
                 div()
                     .id("name")
@@ -163,6 +178,69 @@ impl Tile {
                     .test_support(),
             )
             .when(self.editing, |this| this.child(self.controls(cx)))
+    }
+
+    /// Uma parte dele por onde o ponteiro o pega.
+    fn grip(id: &'static str, grip: Grip, cx: &mut Context<Self>) -> Stateful<Div> {
+        let tile = cx.entity();
+        div()
+            .id(id)
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| this.pressed = event.position),
+            )
+            .on_drag(Held, move |_, _, _, cx| {
+                let this = tile.read(cx);
+                let (home, at) = (this.home.clone(), this.pressed);
+                home.update(cx, |home, cx| home.grab_tile(grip, &tile, at, cx))
+                    .ok();
+                cx.new(|_| Nothing)
+            })
+    }
+
+    fn handle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let color = cx.palette().faint;
+        Self::grip("drag-widget", Grip::Move, cx)
+            .flex_none()
+            .h_full()
+            .flex()
+            .items_center()
+            .cursor(CursorStyle::OpenHand)
+            .tooltip(hint(copy::DRAG))
+            .child(icon("icons/grip-vertical.svg", 14., color))
+            .test_support()
+    }
+
+    fn corner(side: Side, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let palette = cx.palette();
+        let (id, glyph, cursor) = match side {
+            Side::Left => (
+                "resize-left",
+                "resize-left.svg",
+                CursorStyle::ResizeUpRightDownLeft,
+            ),
+            Side::Right => (
+                "resize-right",
+                "resize-right.svg",
+                CursorStyle::ResizeUpLeftDownRight,
+            ),
+        };
+        Self::grip(id, Grip::Resize(side), cx)
+            .absolute()
+            .bottom_0()
+            .map(|this| match side {
+                Side::Left => this.left_0(),
+                Side::Right => this.right_0(),
+            })
+            .size_5()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor(cursor)
+            .tooltip(hint(copy::RESIZE))
+            .child(icon(glyph, 12., palette.faint))
+            .test_support()
     }
 
     fn inside(&self) -> Size<Pixels> {
@@ -318,6 +396,10 @@ impl Render for Tile {
             }])
             .child(self.header(cx))
             .child(div().flex_1().min_h_0().children(content))
+            .when(self.editing, |this| {
+                this.child(Self::corner(Side::Left, cx))
+                    .child(Self::corner(Side::Right, cx))
+            })
             .test_support()
             .with_animation(motion, chrome_motion(), move |this, done| {
                 let shown = if leaving { 1. - done } else { done };

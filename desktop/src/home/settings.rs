@@ -97,7 +97,12 @@ impl Tile {
             this.update(cx, |this, cx| {
                 this.saving -= 1;
                 match changed {
-                    Ok(widget) => this.become_widget(widget, cx),
+                    Ok(mut widget) => {
+                        // O lugar é da Home, e pode ter mudado enquanto isto gravava.
+                        let at = &this.widget;
+                        (widget.x, widget.y, widget.w, widget.h) = (at.x, at.y, at.w, at.h);
+                        this.become_widget(widget, cx);
+                    }
                     Err(_) => {
                         this.name.clone_from(&this.widget.title);
                         this.unsaved = true;
@@ -125,7 +130,9 @@ impl Tile {
             }
             this.update(cx, |this, cx| {
                 if removed.is_ok() {
-                    return cx.emit(Removed);
+                    let gone = cx.entity_id();
+                    this.home.update(cx, |home, cx| home.lose(gone, cx)).ok();
+                    return;
                 }
                 this.leaving = false;
                 this.unsaved = true;
@@ -217,11 +224,6 @@ impl Tile {
             .child(remove)
     }
 }
-
-/// O widget não existe mais no servidor.
-pub struct Removed;
-
-impl EventEmitter<Removed> for Tile {}
 
 fn settings(tile: &Entity<Tile>, window: &Window, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();

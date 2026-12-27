@@ -328,7 +328,7 @@ impl EntryView<'_> {
     }
 
     /// O menu de uma linha, que aparece com o mouse em cima dela.
-    fn row_menu(&self, cx: &mut Context<Shelf>) -> impl IntoElement {
+    fn row_menu(&self, cx: &mut Context<Shelf>) -> Stateful<Div> {
         let trigger = self.shortcut("actions", "icons/ellipsis.svg", 32., cx);
         self.on_hover(ROW)
             .w(px(MENU_WIDTH))
@@ -340,7 +340,8 @@ impl EntryView<'_> {
     /// A linha de um widget: a capa, o título e onde a pessoa está.
     pub fn line(&self, width: Pixels, cx: &mut Context<Shelf>) -> AnyElement {
         let entry = self.entry;
-        let control = (width >= SHOWS_PROGRESS && self.media_type.is_some()).then(|| {
+        let narrow = width < SHOWS_PROGRESS;
+        let control = (!narrow && self.media_type.is_some()).then(|| {
             let control = if self.counts() {
                 let color = cx.palette().ink;
                 self.counter(12., color, cx).into_any_element()
@@ -380,7 +381,10 @@ impl EntryView<'_> {
                     .child(entry.title.clone()),
             )
             .children(control)
-            .child(self.row_menu(cx))
+            .child(self.row_menu(cx).when(narrow, |this| {
+                // Sem lugar próprio aqui: ele cobre o fim do título enquanto aparece.
+                this.absolute().right_0().bg(cx.palette().card)
+            }))
             .test_support()
             .into_any_element()
     }
