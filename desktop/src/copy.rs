@@ -870,7 +870,7 @@ pub mod notifications {
         }
     }
 
-    fn source(slug: &str) -> &str {
+    pub fn source(slug: &str) -> &str {
         match slug {
             "anilist" => "AniList",
             "mal" => "MyAnimeList",
@@ -879,14 +879,14 @@ pub mod notifications {
         }
     }
 
-    fn why(reason: &str) -> &'static str {
+    pub fn why(reason: &str) -> &'static str {
         match reason {
             "user-not-found" => "No profile by that name. Check the spelling and try again.",
             "private-profile" => "That profile is private, so Watchpile cannot read it.",
             "source-refused" => "The service turned the request down. Check what you entered.",
             "source-down" => "The service didn't answer. Nothing to fix here — try again later.",
             "invalid-file" => "That file isn't a Watchpile CSV. Check the columns and try again.",
-            "interrupted" => "The server restarted while it was running. Start it again.",
+            "interrupted" => "Watchpile closed while it was running. Start it again.",
             "unexpected" => "Something went wrong on our side. Start it again.",
             _ => "It stopped before finishing. Start it again.",
         }
@@ -907,6 +907,7 @@ pub mod settings {
         match section {
             Section::Account => "Account",
             Section::Preferences => "Preferences",
+            Section::Import => "Import",
             Section::Export => "Export",
             Section::MediaTypes => "Media types",
             Section::Providers => "Providers",
@@ -1005,6 +1006,167 @@ pub mod settings {
 
         pub fn show(name: &str) -> String {
             format!("Show {name}")
+        }
+    }
+
+    pub mod import {
+        use super::{counted, number, titles};
+        pub use crate::copy::notifications::{source, why};
+        use watchpile_server::api::ImportProblem;
+
+        pub const BODY: &str = "Bring a library in from another tracker. It runs in the background, and Watchpile notifies you when it finishes.";
+
+        pub const ALREADY_THERE: &str = "If a title is already in your library";
+        pub const SKIP: &str = "Skip";
+        pub const SKIP_HINT: &str = "Nothing you already track changes.";
+        pub const OVERWRITE: &str = "Overwrite";
+        pub const OVERWRITE_HINT: &str =
+            "Status and progress are replaced. Piles, notes, ratings and history stay.";
+
+        pub const PUBLIC: &str = "Your profile has to be public.";
+        pub const NO_KEY: &str = "This server has no key for it yet.";
+        pub const START: &str = "Import";
+        pub const CHOOSE: &str = "Choose file";
+        pub const NO_FILE: &str = "No file chosen";
+        pub const COLUMNS: &str = "The file needs a header with media_type, title and status. Other columns are optional.";
+        pub const NO_PICKER: &str = "This system has no window to choose a file.";
+
+        pub const ALREADY_IMPORTING: &str = "An import is already running on this server.";
+        pub const FILE_TOO_LARGE: &str = "That file is too large. The limit is 20 MB.";
+        pub const FILE_EMPTY: &str = "That file is empty.";
+        pub const FILE_UNREADABLE: &str = "Couldn't read that file. Choose it again.";
+        pub const FAILED: &str = "That didn't go through. Try again.";
+
+        pub const BUSY_MINE: &str =
+            "Your import is still running. You can start another when it finishes.";
+        pub const BUSY_THEIRS: &str =
+            "An import is running on this server. You can start yours when it finishes.";
+
+        pub const READING: &str = "Reading your list";
+        pub const ARTWORK: &str = "Fetching artwork";
+        pub const DONE: &str = "Done";
+        pub const NEXT: &str = "Next";
+        pub const WORK_BODY: &str = "This runs in the background — you can leave this screen, as long as Watchpile stays open.";
+        pub const STOPPED_BODY: &str = "Watchpile closed before this finished. Your titles are all there — only their artwork is missing.";
+        pub const CONTINUE: &str = "Continue";
+        pub const DISMISS: &str = "Dismiss";
+        pub const STOP: &str = "Stop";
+        pub const STOPPING: &str = "Stopping…";
+        pub const STARTING: &str = "Starting…";
+
+        pub const LAST: &str = "Last import";
+        pub const ADDED: &str = "ADDED";
+        pub const SKIPPED: &str = "ALREADY IN YOUR LIBRARY";
+        pub const SKIPPED_BODY: &str = "Skipped, because that was the rule you chose.";
+        pub const UPDATED: &str = "UPDATED";
+        pub const UPDATED_BODY: &str =
+            "Status and progress replaced, because that was the rule you chose.";
+        pub const UNMATCHED: &str = "CAME IN WITHOUT A MATCH";
+        pub const CLEAR: &str = "Clear history";
+        pub const KEPT: &str = "Your titles stay — this only clears the record of past runs.";
+
+        pub const FILL: &str = "Fill in missing artwork";
+        pub const FILL_BODY: &str = "Fetches artwork and details for titles that don't have them yet. It skips everything already stored, so it costs only what is missing.";
+        pub const FILL_NOTE: &str =
+            "Also how you pick up a run that stopped halfway — it finds what is left.";
+
+        pub const REFRESH: &str = "Refresh title data";
+        pub const REFRESH_BODY: &str = "Rereads what the providers say about the titles in your library — artwork, synopsis and chapter or episode counts. Your progress, status and piles are untouched.";
+        pub const REFRESH_NOTE: &str = "A title whose count grew — a manga still publishing, say — gets the new number. It never shrinks.";
+        pub const REFRESH_START: &str = "Refresh library";
+        pub const NOTHING_LINKED: &str = "None of your titles are linked to a provider yet.";
+
+        /// O que uma fonte é, embaixo do nome.
+        pub fn from(source: &str) -> &'static str {
+            match source {
+                "csv" => "A CSV exported from Watchpile",
+                _ => "Anime and manga, from a public profile",
+            }
+        }
+
+        pub fn username(source: &str) -> String {
+            format!("Your {source} username")
+        }
+
+        pub fn bringing(source: &str) -> String {
+            format!("Bringing in your {source} library")
+        }
+
+        pub fn progress(done: i64, total: i64) -> String {
+            format!("{} / {}", number(done), number(total))
+        }
+
+        pub fn stopped_at(done: i64, total: i64) -> String {
+            format!("Stopped at {}", progress(done, total))
+        }
+
+        pub fn failed(source: &str) -> String {
+            format!("Import from {source} didn't run")
+        }
+
+        /// Por que uma obra ficou com um vínculo a menos. Quem explica é a fonte.
+        pub fn unmatched(source: &str) -> &'static str {
+            match source {
+                "anilist" => {
+                    "These are in your library. AniList sent no MyAnimeList ID for them, so they carry one source instead of two — you can link the other from each title."
+                }
+                "mal" => {
+                    "These are in your library. MyAnimeList gave no AniList ID for them, so they carry one source instead of two — you can link the other from each title."
+                }
+                _ => {
+                    "These are in your library. Their rows carried no source ID, so they aren't linked to a provider yet — you can link one from each title."
+                }
+            }
+        }
+
+        pub fn unread(count: i64) -> String {
+            format!("{} couldn't be read", counted(count, "row", "rows"))
+        }
+
+        pub fn first(shown: i64, count: i64) -> String {
+            format!("Showing the first {} of {}.", number(shown), number(count))
+        }
+
+        pub fn problem(problem: &ImportProblem) -> String {
+            let word = |key: &str| {
+                let params = problem.params.as_ref();
+                params
+                    .and_then(|params| params[key].as_str())
+                    .unwrap_or_default()
+            };
+            let value = word("value");
+            let body = match &*problem.kind {
+                "unknown-media-type" => {
+                    format!("media_type “{value}” isn't a type on this installation.")
+                }
+                "unknown-source" => {
+                    format!("source “{value}” isn't a provider on this installation.")
+                }
+                "missing-identity" => "no title or no media type — nothing to record.".to_owned(),
+                "invalid-status" => format!(
+                    "status “{value}” isn't one of planned, watching, on-hold, completed or dropped."
+                ),
+                "invalid-number" => format!("{} “{value}” isn't a number.", word("field")),
+                _ => "could not be read.".to_owned(),
+            };
+            match problem.row {
+                Some(row) => format!("Row {row}: {body}"),
+                None => body,
+            }
+        }
+
+        pub fn fill(missing: usize) -> String {
+            match missing {
+                0 => "Nothing missing".to_owned(),
+                missing => format!("Fill in {}", titles(missing as i64)),
+            }
+        }
+
+        pub fn refreshed(updated: i64) -> String {
+            match updated {
+                0 => "Nothing changed — your titles were already up to date.".to_owned(),
+                updated => format!("{} got a new count.", titles(updated)),
+            }
         }
     }
 

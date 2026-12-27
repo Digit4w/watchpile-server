@@ -10,10 +10,10 @@ use std::time::Duration;
 use ureq::http::{Response, StatusCode, header};
 use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
-    Audience, Cleared, Credentials, Details, Entry, History, Link, MediaType, Meta, Notifications,
-    Pile, PileSort, PileWithDetails, Probed, Provider, ProviderName, Reason, Refusal, Relation,
-    Results, SearchSources, Sort, Status, Storage, Template, Unit, Units, Unread, User, Visibility,
-    Widget, encode, setup,
+    Audience, Cleared, Credentials, Details, Entry, History, ImportMode, ImportStatus, Link,
+    MediaType, Meta, Notifications, Pile, PileSort, PileWithDetails, Probed, Provider,
+    ProviderName, Reason, Refusal, Relation, Results, SearchSources, Sort, Status, Storage,
+    Template, Unit, Units, Unread, User, Visibility, Widget, encode, setup,
 };
 
 #[derive(Debug)]
@@ -324,6 +324,58 @@ impl Client {
             .ok_or_else(|| anyhow!("the server did not name the file"))?
             .to_owned();
         Ok((name, response.body_mut().read_to_vec()?))
+    }
+
+    pub fn import_status(&self) -> Result<ImportStatus> {
+        self.get("/api/import/status")
+    }
+
+    pub fn import_csv(&self, content: Vec<u8>, mode: ImportMode) -> Result<()> {
+        let request = self.agent.post(format!("{}/api/import/csv", self.origin));
+        accepted(
+            request
+                .query("mode", mode.as_str())
+                .header(header::COOKIE, self.session.cookie())
+                .content_type("text/csv")
+                .send(content)?,
+        )?;
+        Ok(())
+    }
+
+    /// Traz a lista pública de alguém num serviço.
+    pub fn import_profile(&self, source: &str, username: &str, mode: ImportMode) -> Result<()> {
+        let path = format!("/api/import/{source}?mode={}", mode.as_str());
+        self.post(&path, json!({ "username": username }))?;
+        Ok(())
+    }
+
+    /// Pede para parar. O que já entrou fica.
+    pub fn stop_job(&self, id: i64) -> Result<()> {
+        self.post(&format!("/api/import/{id}/cancel"), ())?;
+        Ok(())
+    }
+
+    /// O trabalho caiu, e a pessoa já viu.
+    pub fn dismiss_job(&self, id: i64) -> Result<()> {
+        self.post(&format!("/api/import/{id}/dismiss"), ())?;
+        Ok(())
+    }
+
+    pub fn clear_import_history(&self) -> Result<()> {
+        self.delete("/api/import/history")?;
+        Ok(())
+    }
+
+    /// Busca a arte e o detalhe que faltam.
+    pub fn fill_missing(&self) -> Result<()> {
+        self.post("/api/entries/fill", ())?;
+        Ok(())
+    }
+
+    /// Relê a biblioteca inteira nos provedores.
+    pub fn refresh_library(&self) -> Result<()> {
+        self.post("/api/entries/refresh", ())?;
+        Ok(())
     }
 
     pub fn unread(&self) -> Result<Unread> {

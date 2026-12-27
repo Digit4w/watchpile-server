@@ -9,7 +9,7 @@ use url::Url;
 
 use super::{
     anilist,
-    apply::{self, Item},
+    apply::{self, Item, Problem},
     csv,
     jobs::{self, End, Job, Kind, Mode, Tally},
     mal,
@@ -65,7 +65,7 @@ impl Source {
 pub struct Reading {
     pub items: Vec<Item>,
     /// O que já não serviu na leitura.
-    pub problems: Vec<Value>,
+    pub problems: Vec<Problem>,
 }
 
 /// O import inteiro não deu, por um motivo que a tela sabe explicar.

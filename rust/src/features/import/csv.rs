@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{
-    apply::{Item, Link, problem},
+    apply::{Item, Link, Problem, problem},
     run::{Failure, Reading},
 };
 use crate::db::Instant;
@@ -59,7 +59,7 @@ pub fn read(text: &str) -> Result<Reading> {
     Ok(reading)
 }
 
-fn read_row<'a>(cell: impl Fn(&str) -> &'a str, row: usize) -> Result<Item, Value> {
+fn read_row<'a>(cell: impl Fn(&str) -> &'a str, row: usize) -> Result<Item, Problem> {
     let (media_type, title) = (cell("media_type"), cell("title"));
     if media_type.is_empty() || title.is_empty() {
         return Err(problem("missing-identity", Some(row), None));
@@ -115,6 +115,7 @@ fn read_row<'a>(cell: impl Fn(&str) -> &'a str, row: usize) -> Result<Item, Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     const HEADER: &str = "media_type,title,status,progress,total,source,external_id,updated_at\n";
 
@@ -190,7 +191,7 @@ mod tests {
         );
         assert_eq!(items.len(), 1);
         assert_eq!(
-            Value::Array(problems),
+            json!(problems),
             json!([
                 { "kind": "missing-identity", "row": 3 },
                 { "kind": "invalid-status", "row": 4, "params": { "value": "Rewatching" } },
