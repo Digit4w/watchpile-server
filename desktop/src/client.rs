@@ -303,9 +303,16 @@ impl Client {
         self.get("/api/home-widgets")
     }
 
-    #[cfg(test)]
     pub fn add_widget(&self, widget: Value) -> Result<Widget> {
         read(self.post("/api/home-widgets", widget)?)
+    }
+
+    pub fn change_widget(&self, id: i64, change: Value) -> Result<Widget> {
+        read(self.patch(&format!("/api/home-widgets/{id}"), change)?)
+    }
+
+    pub fn remove_widget(&self, id: i64) -> Result<()> {
+        self.delete(&format!("/api/home-widgets/{id}"))
     }
 
     pub fn widget_entries(&self, id: i64) -> Result<Vec<Entry>> {

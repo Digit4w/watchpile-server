@@ -7,10 +7,10 @@ use super::{Notes, PREVIEW_COVER, Panel, Preview, Title};
 use crate::assets::icon;
 use crate::copy::{entry as shared, piles, title as copy, title::sources};
 use crate::library::PADDING;
-use crate::library::actions::{WIDTH, confirm, menu, piles as piles_panel};
+use crate::library::actions::{WIDTH, menu, piles as piles_panel};
 use crate::library::entry::{cover, date, status_menu};
 use crate::theme::{ActivePalette as _, RADIUS_LG, RADIUS_MD};
-use crate::widgets::{notice, pressable};
+use crate::widgets::{confirm, notice, pressable};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState, Textarea};
 use gpui_kit::component::popover::Popover;
@@ -288,6 +288,7 @@ impl Title {
         let owner = title.clone();
         match this.panel {
             Some(Panel::Confirm) => confirm(
+                &shared::REMOVING,
                 this.removing,
                 back,
                 move |_, _, cx| owner.update(cx, |this, cx| this.remove(cx)),

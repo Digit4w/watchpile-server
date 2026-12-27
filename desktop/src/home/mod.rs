@@ -1,5 +1,7 @@
 //! `/`: os widgets que a pessoa escolheu, cada um com o seu recorte da biblioteca.
+mod edit;
 mod layout;
+mod settings;
 mod widget;
 
 use crate::client::{Client, Failure};
@@ -8,11 +10,13 @@ use crate::library::shelf::{self, Vocabulary};
 use crate::shell::SIDEBAR;
 use crate::theme::ActivePalette as _;
 use crate::widgets::notice;
-use gpui_kit::component::button::Button;
+use edit::Mode;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use layout::{Place, compact, height};
+use settings::Removed;
 use std::sync::Arc;
 use watchpile_server::api::{Entry, MediaType, Pile, Widget};
 use widget::Tile;
@@ -31,7 +35,13 @@ pub enum Event {
 pub struct Home {
     client: Client,
     /// `None` até a primeira resposta.
-    tiles: Option<Vec<(Entity<Tile>, Subscription)>>,
+    tiles: Option<Vec<(Entity<Tile>, [Subscription; 2])>>,
+    mode: Mode,
+    adding: bool,
+    /// O servidor recusou o último widget.
+    unadded: bool,
+    /// O widget que acabou de nascer, até ele aparecer.
+    newest: Option<i64>,
     failed: bool,
     scroll: ScrollHandle,
     loading: Task<()>,
@@ -44,6 +54,10 @@ impl Home {
         Self {
             client,
             tiles: None,
+            mode: Mode::default(),
+            adding: false,
+            unadded: false,
+            newest: None,
             failed: false,
             scroll: ScrollHandle::new(),
             loading: Task::ready(()),
@@ -63,7 +77,7 @@ impl Home {
                 this.failed = false;
                 match answer {
                     Ok((vocabulary, widgets, piles)) => {
-                        this.arrange(Arc::new(vocabulary), widgets, &piles, cx);
+                        this.arrange(Arc::new(vocabulary), widgets, piles.into(), cx);
                     }
                     Err(Failure::Refused(401)) => cx.emit(Event::SignedOut),
                     Err(_) => this.failed = true,
@@ -79,9 +93,14 @@ impl Home {
         &mut self,
         vocabulary: Arc<Vocabulary>,
         widgets: Vec<Widget>,
-        piles: &[Pile],
+        piles: Arc<[Pile]>,
         cx: &mut Context<Self>,
     ) {
+        let editing = self.mode != Mode::Looking;
+        if widgets.iter().any(|widget| Some(widget.id) == self.newest) {
+            self.newest = None;
+            self.scroll.scroll_to_bottom();
+        }
         let mut old = self.tiles.take().unwrap_or_default();
         let tiles = widgets.into_iter().map(|widget| {
             let known = old
@@ -91,15 +110,23 @@ impl Home {
                 Some(index) => old.swap_remove(index),
                 None => {
                     let tile = cx.new(|cx| Tile::new(self.client.clone(), widget.clone(), cx));
+                    let leaving = cx.subscribe(&tile, |this, tile, _: &Removed, cx| {
+                        let gone = tile.entity_id();
+                        if let Some(tiles) = &mut this.tiles {
+                            tiles.retain(|(tile, _)| tile.entity_id() != gone);
+                        }
+                        cx.notify();
+                    });
                     let shelf = tile.read(cx).shelf.clone();
                     let listening = cx.subscribe(&shelf, |this, _, event, cx| {
                         this.hear(event, cx);
                     });
-                    (tile, listening)
+                    (tile, [listening, leaving])
                 }
             };
             tile.update(cx, |tile, cx| {
-                tile.set(widget, piles, vocabulary.clone(), cx);
+                tile.set(widget, piles.clone(), vocabulary.clone(), cx);
+                tile.edit(editing, cx);
             });
             (tile, listening)
         });
@@ -148,7 +175,8 @@ impl Home {
     }
 
     /// A tela saiu da frente.
-    pub fn rest(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn rest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch(Mode::Looking, cx);
         for (tile, _) in self.tiles.iter().flatten() {
             let shelf = tile.read(cx).shelf.clone();
             shelf.update(cx, |shelf, cx| {
@@ -160,7 +188,7 @@ impl Home {
 
     fn grid(
         &self,
-        tiles: &[(Entity<Tile>, Subscription)],
+        tiles: &[(Entity<Tile>, [Subscription; 2])],
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -204,14 +232,22 @@ impl Render for Home {
         let content = match &self.tiles {
             _ if self.failed => Some(Self::failure(cx)),
             Some(tiles) if tiles.is_empty() => {
-                Some(notice(copy::EMPTY, copy::EMPTY_BODY, line, cx))
+                let add = Button::new("add-first-widget")
+                    .primary()
+                    .label(copy::ADD)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.switch(Mode::Editing { picker: true }, cx);
+                    }));
+                Some(notice(copy::EMPTY, copy::EMPTY_BODY, line, cx).child(add))
             }
             Some(tiles) => Some(self.grid(tiles, window, cx)),
             None => None,
         };
+        let picking = self.mode == (Mode::Editing { picker: true });
         div()
             .relative()
             .size_full()
+            .overflow_hidden()
             .child(
                 div()
                     .id("home")
@@ -219,7 +255,8 @@ impl Render for Home {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .px(px(PADDING))
-                    .pb(px(PADDING))
+                    // A barra fica por cima, e o fim da grade não pode ficar debaixo dela.
+                    .pb(px(96.))
                     .child(
                         div()
                             .h(px(72.))
@@ -232,5 +269,9 @@ impl Render for Home {
                     .when_some(content, |this, content| this.child(content)),
             )
             .vertical_scrollbar(&self.scroll)
+            .when(self.tiles.is_some() && !self.failed, |this| {
+                this.child(self.toolbar(cx))
+            })
+            .when(picking, |this| this.child(self.picker(cx)))
     }
 }

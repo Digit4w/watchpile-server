@@ -8,6 +8,7 @@ use crate::client::{Client, Result};
 use gpui_kit::*;
 use std::collections::HashSet;
 use std::ops::Range;
+use std::slice::from_ref;
 use std::sync::Arc;
 use watchpile_server::api::{Entry, MediaType};
 
@@ -35,10 +36,10 @@ impl Vocabulary {
     }
 
     /// Os tipos que esta pessoa vê. O que já está escolhido fica, mesmo escondido.
-    pub fn offered(&self, chosen: Option<&str>) -> Vec<MediaType> {
+    pub fn offered(&self, chosen: &[String]) -> Vec<MediaType> {
         self.types
             .iter()
-            .filter(|info| !self.hidden.contains(&info.slug) || chosen == Some(&info.slug))
+            .filter(|info| !self.hidden.contains(&info.slug) || chosen.contains(&info.slug))
             .cloned()
             .collect()
     }
@@ -165,7 +166,7 @@ impl Shelf {
     pub fn visit(&mut self, id: i64, cx: &mut Context<Self>) {
         self.open = None;
         if let Some(entry) = self.entry(id) {
-            let types = self.vocabulary.offered(Some(&entry.media_type));
+            let types = self.vocabulary.offered(from_ref(&entry.media_type));
             cx.emit(Event::Open(Box::new(entry.clone()), types));
         }
         cx.notify();

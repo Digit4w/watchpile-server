@@ -1,6 +1,6 @@
 //! As peças que mais de uma tela usa.
 use crate::assets::icon;
-use crate::copy::library::BACK;
+use crate::copy::{entry::CANCEL, library::BACK};
 use crate::theme::{ActivePalette as _, DISABLED, RADIUS_LG, RADIUS_MD, RADIUS_SM};
 use gpui_kit::base::ObservedElement;
 use gpui_kit::component::tooltip::Tooltip;
@@ -257,5 +257,69 @@ pub fn notice(title: &'static str, body: &'static str, outline: Hsla, cx: &App) 
                 .text_size(px(14.))
                 .text_color(cx.palette().muted)
                 .child(body),
+        )
+}
+
+/// A pergunta antes do que não tem volta.
+pub struct Question {
+    pub title: &'static str,
+    pub body: &'static str,
+    pub confirm: &'static str,
+}
+
+pub fn confirm(
+    question: &Question,
+    busy: bool,
+    cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let palette = cx.palette();
+    div()
+        .p_2()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(question.title),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(palette.muted)
+                .child(question.body),
+        )
+        .child(
+            div()
+                .mt_2()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .text_size(px(12.))
+                .child(
+                    pressable("cancel", CANCEL, true, cx)
+                        .px_2p5()
+                        .py_1p5()
+                        .text_color(palette.muted)
+                        .hover(|style| style.bg(palette.raised).text_color(palette.ink))
+                        .child(CANCEL)
+                        .on_click(cancel),
+                )
+                .child(
+                    pressable("confirm-remove", question.confirm, !busy, cx)
+                        .px_2p5()
+                        .py_1p5()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.danger)
+                        .bg(palette.danger.opacity(0.1))
+                        .child(question.confirm)
+                        .when(!busy, |this| {
+                            this.hover(|style| style.bg(palette.danger.opacity(0.2)))
+                                .on_click(remove)
+                        }),
+                ),
         )
 }

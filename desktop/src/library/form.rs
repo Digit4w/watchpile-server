@@ -15,6 +15,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::json;
+use std::slice::from_ref;
 use std::sync::Arc;
 use std::time::Duration;
 use watchpile_server::api::{Entry, MediaType, Status};
@@ -559,7 +560,7 @@ impl Shelf {
             return;
         };
         let subject = Subject::existing(entry);
-        let types = self.vocabulary.offered(Some(&entry.media_type));
+        let types = self.vocabulary.offered(from_ref(&entry.media_type));
         self.open = None;
         let client = self.client.clone();
         open(client, subject, types, window, cx, |this, saved, _, cx| {

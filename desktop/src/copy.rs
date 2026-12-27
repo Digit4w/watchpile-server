@@ -51,14 +51,52 @@ pub mod login {
 }
 
 pub mod home {
+    use crate::widgets::Question;
     use watchpile_server::api::Kind;
 
     pub const EMPTY: &str = "Your home is empty";
-    pub const EMPTY_BODY: &str = "The widgets you arrange in the web app show up here.";
+    pub const EMPTY_BODY: &str =
+        "Add a widget to keep the titles you're following in front of you.";
     pub const BROKEN: &str = "Your widgets couldn't be read. Try again — if it keeps happening, the log has the details.";
     pub const WHOLE_LIBRARY: &str = "Whole library";
     pub const NOTHING: &str = "Nothing matches this widget yet.";
     pub const NOT_BUILT: &str = "This kind of widget doesn't show anything yet.";
+
+    pub const EDIT: &str = "Edit layout";
+    pub const DONE: &str = "Done";
+    pub const ADD: &str = "Add widget";
+    pub const ADD_HINT: &str = "Click one to add it at the end of your home.";
+    pub const ADD_SOURCE: &str =
+        "A widget with no pile shows your whole library. Pick a source after adding it.";
+    pub const ADD_FAILED: &str = "Couldn't add the widget. Try again.";
+    pub const CLOSE: &str = "Close";
+
+    pub const CONFIGURE: &str = "Widget settings";
+    pub const NAME: &str = "Name";
+    pub const NAME_PLACEHOLDER: &str = "Optional";
+    pub const TYPE: &str = "Widget type";
+    pub const SOURCE: &str = "Source";
+    pub const SOURCE_HINT: &str = "No pile selected. Shows everything, filters still apply.";
+    pub const LIMIT: &str = "Show at most";
+    pub const NO_LIMIT: &str = "No limit";
+    pub const UNSAVED: &str = "Couldn't save. Nothing was changed — try again.";
+
+    pub const REMOVE: &str = "Remove widget";
+    pub const REMOVING: Question = Question {
+        title: "Remove this widget?",
+        body: "The pile and its titles stay. Only the widget goes away.",
+        confirm: "Remove",
+    };
+    pub const NOT_REMOVED: &str = "Couldn't remove it. Try again.";
+
+    pub const fn describe(kind: Kind) -> &'static str {
+        match kind {
+            Kind::List => "One line each, with progress",
+            Kind::Grid => "Covers, several per row",
+            Kind::Scroll => "A single row that slides",
+            Kind::Stats => "Numbers about your library",
+        }
+    }
 
     pub const fn kind(kind: Kind) -> &'static str {
         match kind {
@@ -103,6 +141,7 @@ pub mod error {
 }
 
 pub mod entry {
+    use crate::widgets::Question;
     use watchpile_server::api::Status;
 
     pub const DECREASE: &str = "Decrease progress";
@@ -121,10 +160,11 @@ pub mod entry {
     pub const REFRESHING: &str = "Refreshing…";
     pub const REFRESH_UNAVAILABLE: &str = "No provider linked to refresh from";
     pub const REMOVE: &str = "Remove from library";
-    pub const REMOVE_TITLE: &str = "Remove this work?";
-    pub const REMOVE_BODY: &str =
-        "It leaves every pile, and its progress history goes with it. This one cannot be undone.";
-    pub const REMOVE_CONFIRM: &str = "Remove";
+    pub const REMOVING: Question = Question {
+        title: "Remove this work?",
+        body: "It leaves every pile, and its progress history goes with it. This one cannot be undone.",
+        confirm: "Remove",
+    };
     pub const CANCEL: &str = "Cancel";
 
     pub fn rating(value: f64) -> String {
