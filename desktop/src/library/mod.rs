@@ -1,6 +1,6 @@
 //! `/library`: todas as obras de quem entrou.
 mod actions;
-mod entry;
+pub mod entry;
 mod fit;
 mod form;
 mod header;

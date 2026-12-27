@@ -188,6 +188,13 @@ impl Client {
         self.enter("/api/setup/account", credentials)
     }
 
+    /// Termina o primeiro uso: a língua da instalação e os tipos que ficam.
+    pub fn configure(&self, language: &str, keep: &[String]) -> Result<()> {
+        let choice = json!({ "language": language, "keep": keep });
+        self.post("/api/setup/instance", choice)?;
+        Ok(())
+    }
+
     fn enter(&self, path: &str, credentials: &Credentials) -> Result<User> {
         let response = self.post(path, credentials)?;
         let cookie = response

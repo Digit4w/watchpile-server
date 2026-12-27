@@ -13,6 +13,7 @@ mod copy;
 mod library;
 mod login;
 mod prefs;
+mod setup;
 mod shell;
 #[cfg(test)]
 mod tests;

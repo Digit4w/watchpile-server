@@ -49,6 +49,32 @@ pub mod login {
     pub const BROKEN: &str = "Couldn't reach the server. Try again.";
 }
 
+/// O primeiro uso, depois da conta.
+pub mod setup {
+    /// As línguas em que o produto se publica. A primeira é a que vale sem escolha.
+    pub const LANGUAGES: [(&str, &str); 2] = [("en", "English"), ("pt-BR", "Português")];
+
+    pub const TITLE: &str = "Set up this server";
+    pub const BODY: &str = "This happens once. Everything here can change later.";
+    pub const LANGUAGE: &str = "Server language";
+    pub const LANGUAGE_HINT: &str =
+        "Falls back to this when something has no name in the language you read.";
+    pub const TYPES: &str = "Media types";
+    pub const TYPES_HINT: &str = "Turn off what you don't track. You can add them back later.";
+    pub const NO_UNIT: &str = "No unit";
+    pub const SUBMIT: &str = "Finish setup";
+    pub const SAVING: &str = "Saving…";
+    pub const NEEDS_ONE: &str = "Pick at least one media type";
+    pub const FAILED: &str = "Couldn't save. Nothing was changed — try again.";
+    pub const UNREADABLE: &str = "Couldn't load the media types";
+    pub const UNREADABLE_BODY: &str =
+        "The server didn't answer. Nothing has been set up yet, so it's safe to try again.";
+
+    pub fn track(name: &str) -> String {
+        format!("Track {name}")
+    }
+}
+
 pub mod error {
     pub const TITLE: &str = "Something went wrong";
     pub const BODY: &str = "Your library couldn't be read. Try again — if it keeps happening, the log has the details.";

@@ -22,7 +22,7 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | Tela | Aqui | Falta |
 | --- | --- | --- |
 | `/login` | entrar, criar a primeira conta, sair | |
-| `/setup` | | idioma e tipos da instalação |
+| `/setup` | idioma e tipos da instalação | |
 | `/library` | quatro modos, busca, filtros, ordenação, `+`/`−`, progresso exato, status, adicionar, editar, pôr em pilha, reler do provedor, remover e capas | |
 | `/library/:id` | progresso, tempo, status, nota, notas, pilhas, o que o provedor diz da obra, links, temporadas e episódios, obras relacionadas e parecidas, vincular a um provedor, ver a obra por outro antes de trocar, desvincular, e as mesmas ações do menu da carta | |
 | `/search/:provider/:id` | a mesma página, só com o que o provedor diz, e adicionar à biblioteca | |

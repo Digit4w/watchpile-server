@@ -1,7 +1,7 @@
 //! As peças que mais de uma tela usa.
 use crate::assets::icon;
 use crate::copy::library::BACK;
-use crate::theme::{ActivePalette as _, DISABLED, RADIUS_LG, RADIUS_SM};
+use crate::theme::{ActivePalette as _, DISABLED, RADIUS_LG, RADIUS_MD, RADIUS_SM};
 use gpui_kit::base::ObservedElement;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -174,6 +174,62 @@ pub fn menu_section(label: &'static str, cx: &App) -> Div {
 
 pub fn menu_separator(cx: &App) -> Div {
     div().my_1().h(px(1.)).bg(cx.palette().line)
+}
+
+/// O cartão das telas de antes do app, com a marca e o que se faz nele.
+pub fn panel(width: Pixels, title: &'static str, subtitle: &'static str, cx: &App) -> Div {
+    let palette = cx.palette();
+    div()
+        .w(width)
+        .p_8()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .rounded(RADIUS_LG)
+        .border_1()
+        .border_color(palette.line)
+        .bg(palette.card)
+        .child(
+            div()
+                .mb_4()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_3()
+                .text_center()
+                .child(icon("brand.svg", 40., palette.accent))
+                .child(
+                    div()
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .text_color(palette.muted)
+                        .child(subtitle),
+                ),
+        )
+}
+
+/// O que deu errado ao gravar um formulário.
+pub fn alert(id: &'static str, text: &'static str, cx: &App) -> impl IntoElement + use<> {
+    let danger = cx.palette().danger;
+    div()
+        .id(id)
+        .role(Role::Alert)
+        .aria_label(text)
+        .px_3()
+        .py_2()
+        .rounded(RADIUS_MD)
+        .border_1()
+        .border_color(danger.opacity(0.3))
+        .bg(danger.opacity(0.1))
+        .text_size(px(14.))
+        .text_color(danger)
+        .child(text)
+        .test_support()
 }
 
 /// O quadro de uma tela sem o que listar: vazia, nada casa, erro.

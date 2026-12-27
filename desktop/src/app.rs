@@ -2,6 +2,7 @@
 use crate::client::{Client, Failure, Result};
 use crate::copy::app as copy;
 use crate::login::{LoggedIn, Login};
+use crate::setup::{Done, Setup};
 use crate::shell::{LoggedOut, Shell};
 use crate::theme::ActivePalette as _;
 use gpui_kit::component::ActiveTheme as _;
@@ -13,6 +14,8 @@ enum Screen {
     Loading,
     Failed(String),
     Login(Entity<Login>, #[expect(dead_code)] Subscription),
+    /// O que falta da instalação, e só quem é admin responde.
+    Setup(Entity<Setup>, #[expect(dead_code)] Subscription),
     App(Entity<Shell>, #[expect(dead_code)] Subscription),
 }
 
@@ -34,10 +37,8 @@ impl Watchpile {
     /// O que mostrar a quem acabou de abrir, ou de sair.
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let client = self.client.clone();
-        let asking = cx.background_spawn(async move {
-            let status = client.setup_status()?;
-            Ok((status.pending == Some(Step::Account), client.me()?))
-        });
+        let asking =
+            cx.background_spawn(async move { Ok((client.setup_status()?.pending, client.me()?)) });
         cx.spawn_in(window, async move |this, cx| {
             let answer = asking.await;
             this.update_in(cx, |this, window, cx| this.show(answer, window, cx))
@@ -48,18 +49,27 @@ impl Watchpile {
 
     fn show(
         &mut self,
-        answer: Result<(bool, Option<User>)>,
+        answer: Result<(Option<Step>, Option<User>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match answer {
-            Ok((_, Some(user))) => self.enter(user, window, cx),
-            Ok((first_run, None)) => {
+            Ok((Some(Step::Instance), Some(user))) if user.is_admin => {
                 let client = self.client.clone();
+                let setup = cx.new(|cx| Setup::new(client, cx));
+                let done = cx.subscribe_in(&setup, window, |this, _, _: &Done, window, cx| {
+                    this.open(window, cx);
+                });
+                self.screen = Screen::Setup(setup, done);
+            }
+            Ok((_, Some(user))) => self.enter(user, window, cx),
+            Ok((pending, None)) => {
+                let client = self.client.clone();
+                let first_run = pending == Some(Step::Account);
                 let login = cx.new(|cx| Login::new(client, first_run, window, cx));
                 let entered =
-                    cx.subscribe_in(&login, window, |this, _, event: &LoggedIn, window, cx| {
-                        this.enter(event.0.clone(), window, cx);
+                    cx.subscribe_in(&login, window, |this, _, _: &LoggedIn, window, cx| {
+                        this.open(window, cx);
                     });
                 self.screen = Screen::Login(login, entered);
             }
@@ -93,6 +103,7 @@ impl Render for Watchpile {
             Screen::Loading => page,
             Screen::Failed(reason) => page.child(failure(reason, cx)),
             Screen::Login(login, _) => page.child(login.clone()),
+            Screen::Setup(setup, _) => page.child(setup.clone()),
             Screen::App(shell, _) => page.child(shell.clone()),
         }
     }

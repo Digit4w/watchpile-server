@@ -76,6 +76,9 @@ fn signed_in(dir: &TempDir, cx: &mut TestAppContext) -> (Backend, Client) {
             password: "senha-inventada".into(),
         })
         .unwrap();
+    let types = client.media_types().unwrap();
+    let keep: Vec<_> = types.into_iter().map(|info| info.slug).collect();
+    client.configure("en", &keep).unwrap();
     (backend, client)
 }
 
@@ -119,9 +122,37 @@ fn keeps_the_first_account_signed_in_until_it_logs_out(cx: &mut TestAppContext) 
         fill("ana", "senha-inventada", window, cx);
         window.press("enter", cx);
     });
+    // Fechar no meio não pula o que falta da instalação.
+    let window = open(&backend, cx);
+    let types = {
+        let client = Client::new(&backend.origin(), &backend.data_dir);
+        move || client.media_types().unwrap()
+    };
+    let all = types().len();
+    for index in 0..all {
+        update(window, cx, |window, cx| {
+            assert!(window.try_find("needs-one").is_none());
+            window.click(("keep", index), cx);
+        });
+    }
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("needs-one").is_some());
+        window.click("finish-setup", cx);
+        window.click(("keep", 1usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("nav-library").is_none());
+        window.click("pt-BR", cx);
+        window.click("finish-setup", cx);
+    });
     update(window, cx, |window, _| {
         assert!(window.find("nav-library").visible());
     });
+    let kept = types();
+    assert_eq!((all, kept.len()), (6, 1));
+    // Sem língua pedida, os nomes vêm na da instalação.
+    assert_eq!(kept[0].resolved.name, kept[0].names["pt-BR"].name);
+    assert_ne!(kept[0].names["pt-BR"].name, kept[0].names["en"].name);
     backend.close().unwrap();
 
     // Fechar e abrir o app não pede a senha de novo.
