@@ -12,8 +12,8 @@ use ureq::{RequestBuilder, typestate::WithBody};
 use watchpile_server::api::{
     Audience, Cleared, Credentials, Details, Entry, History, Link, MediaType, Meta, Notifications,
     Pile, PileSort, PileWithDetails, ProviderName, Reason, Refusal, Relation, Results,
-    SearchSources, Sort, Status, Storage, Unit, Units, Unread, User, Visibility, Widget, encode,
-    setup,
+    SearchSources, Sort, Status, Storage, Template, Unit, Units, Unread, User, Visibility, Widget,
+    encode, setup,
 };
 
 #[derive(Debug)]
@@ -24,6 +24,8 @@ pub enum Failure {
     Unavailable(Reason),
     /// A busca não teve onde procurar.
     Unsearchable(Refusal),
+    /// Ainda há tantas obras que dependem disto.
+    InUse(i64),
     /// Não houve resposta, ou ela não era o que se esperava.
     Broken(anyhow::Error),
 }
@@ -226,6 +228,41 @@ impl Client {
 
     pub fn media_types(&self) -> Result<Vec<MediaType>> {
         self.get("/api/media-types")
+    }
+
+    /// Os que o produto embarca.
+    pub fn templates(&self) -> Result<Vec<Template>> {
+        self.get("/api/media-types/templates")
+    }
+
+    pub fn add_type(&self, info: Value) -> Result<MediaType> {
+        read(self.post("/api/media-types", info)?)
+    }
+
+    pub fn edit_type(&self, slug: &str, changes: Value) -> Result<MediaType> {
+        read(self.patch(&format!("/api/media-types/{}", encode(slug)), changes)?)
+    }
+
+    pub fn remove_type(&self, slug: &str) -> Result<()> {
+        self.delete(&format!("/api/media-types/{}", encode(slug)))
+            .map(drop)
+    }
+
+    fn serving(&self, slug: &str, provider: &str) -> String {
+        let (slug, provider) = (encode(slug), encode(provider));
+        format!("/api/media-types/{slug}/providers/{provider}")
+    }
+
+    /// O provedor passa a servir o tipo do mesmo jeito que já serve o outro.
+    pub fn serve(&self, slug: &str, provider: &str, like: &str) -> Result<MediaType> {
+        let request = self
+            .agent
+            .put(format!("{}{}", self.origin, self.serving(slug, provider)));
+        read(self.send(request, json!({ "copyFrom": like }))?)
+    }
+
+    pub fn stop_serving(&self, slug: &str, provider: &str) -> Result<MediaType> {
+        read(self.delete(&self.serving(slug, provider))?)
     }
 
     pub fn visibility(&self) -> Result<Visibility> {
@@ -551,6 +588,11 @@ fn accepted(mut response: Response<ureq::Body>) -> Result<Response<ureq::Body>> 
     struct Unavailable {
         reason: Reason,
     }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct InUse {
+        entry_count: i64,
+    }
     let status = response.status();
     if status.is_success() {
         return Ok(response);
@@ -559,6 +601,11 @@ fn accepted(mut response: Response<ureq::Body>) -> Result<Response<ureq::Body>> 
         && let Ok(Unavailable { reason }) = response.body_mut().read_json()
     {
         return Err(Failure::Unavailable(reason));
+    }
+    if status == StatusCode::CONFLICT
+        && let Ok(InUse { entry_count }) = response.body_mut().read_json()
+    {
+        return Err(Failure::InUse(entry_count));
     }
     Err(Failure::Refused(status.as_u16()))
 }

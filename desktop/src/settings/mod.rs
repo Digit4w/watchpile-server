@@ -3,6 +3,7 @@
 mod about;
 mod account;
 mod export;
+mod media_types;
 mod preferences;
 mod storage;
 
@@ -35,13 +36,14 @@ pub enum Section {
     Account,
     Preferences,
     Export,
+    MediaTypes,
     Storage,
     About,
 }
 
 const YOU: &[Section] = &[Section::Account, Section::Preferences, Section::Export];
 /// O que é do servidor, e só o admin vê.
-const INSTANCE: &[Section] = &[Section::Storage];
+const INSTANCE: &[Section] = &[Section::MediaTypes, Section::Storage];
 
 impl Section {
     fn icon(self) -> &'static str {
@@ -49,6 +51,7 @@ impl Section {
             Self::Account => "icons/user-round.svg",
             Self::Preferences => "icons/sliders-horizontal.svg",
             Self::Export => "icons/upload.svg",
+            Self::MediaTypes => "icons/shapes.svg",
             Self::Storage => "icons/hard-drive.svg",
             Self::About => "icons/info.svg",
         }
@@ -137,6 +140,11 @@ impl Settings {
                 cx,
             ),
             Section::Export => mounted(section, &cx.new(|_| export::Export::new(client)), cx),
+            Section::MediaTypes => mounted(
+                section,
+                &cx.new(|_| media_types::MediaTypes::new(client)),
+                cx,
+            ),
             Section::Storage => mounted(section, &cx.new(|_| storage::Storage::new(client)), cx),
             Section::About => mounted(section, &cx.new(|_| about::About::new(client)), cx),
         }

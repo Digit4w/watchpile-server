@@ -6,7 +6,7 @@ pub use crate::{
         auth::Credentials,
         entries::{Entry, History, Link, Sort, Status},
         home_widgets::{Filter, Kind, Widget},
-        media_types::MediaType,
+        media_types::{ICONS, LocalizedName, MediaType, Names, Template},
         meta::Meta,
         notifications::{Audience, Notification, Page as Notifications, Unread},
         piles::{Pile, PileWithDetails, Preview, Sort as PileSort},

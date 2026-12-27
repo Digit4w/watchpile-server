@@ -2597,3 +2597,215 @@ fn empties_one_cache_at_a_time(cx: &mut TestAppContext) {
     });
     backend.close().unwrap();
 }
+
+/// O app aberto na seção dos tipos, sem a animação das folhas.
+fn open_types(backend: &Backend, cx: &mut TestAppContext) -> AnyWindowHandle {
+    let window = open_app(size(px(1280.), px(2000.)), backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Media types", cx));
+    window
+}
+
+#[gpui_kit::test]
+fn adds_types_from_a_template_or_from_scratch(cx: &mut TestAppContext) {
+    let dir = TempDir::new("new-type");
+    let (backend, client) = signed_in(&dir, cx);
+    client.remove_type("game").unwrap();
+    let info = |slug: &str| {
+        let types = client.media_types().unwrap();
+        types.into_iter().find(|info| info.slug == slug)
+    };
+    let templates = client.templates().unwrap();
+    let game = templates.iter().position(|kept| !kept.installed).unwrap();
+    let window = open_types(&backend, cx);
+
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("type", 5usize)).is_none());
+        window.click("add-type", cx);
+    });
+    // O que já está aqui não se acrescenta de novo.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("type-name").is_none());
+        window.click(("template", 0usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("type-name").is_none());
+        window.click(("template", game), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("type-name").value(), Some("Game"));
+        assert_eq!(window.find("tracks-time").checked(), Some(true));
+        assert!(window.try_find("add-provider").is_none());
+        window.click("save-type", cx);
+    });
+    let made = info("game").unwrap();
+    assert_eq!(made.names["pt-BR"].name, "Jogo");
+    assert!(made.tracks_time && !made.counts_progress);
+
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("type-name").is_none());
+        assert_eq!(window.find(("type", 5usize)).label(), Some("Game"));
+        window.click("add-type", cx);
+    });
+    update(window, cx, |window, cx| window.click("from-scratch", cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "missing"), "Fill in at least one language.");
+        window.input("Podcast", cx);
+    });
+    update(window, cx, |window, cx| {
+        let half = "English needs both a name and a plural, or neither.";
+        assert_eq!(told(window, "missing"), half);
+        window.click("type-plural", cx);
+        window.input("Podcasts", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "missing"), "Pick an icon.");
+        window.press("enter", cx);
+        window.click("pick-icon", cx);
+    });
+    update(window, cx, |window, cx| window.input("MIC", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("book").is_none());
+        window.click("mic", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("find-icon").is_none());
+        assert!(window.try_find("missing").is_none());
+        window.click("counts-progress", cx);
+        window.click("save-type", cx);
+    });
+    let made = info("podcast").unwrap();
+    assert_eq!((made.icon.as_str(), made.names.len()), ("mic", 1));
+    assert!(!made.counts_progress);
+
+    // Já aparece na biblioteca.
+    update(window, cx, |window, cx| window.click("leave-settings", cx));
+    update(window, cx, |window, cx| window.click("nav-library", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find("chip-podcast").is_some());
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn renames_a_type_in_each_language_and_deletes_it(cx: &mut TestAppContext) {
+    let dir = TempDir::new("edit-type");
+    let (backend, client) = signed_in(&dir, cx);
+    add(&client, "movie", "Perfect Blue", None);
+    // Uma língua que o produto não fala.
+    rusqlite::Connection::open(dir.0.join("watchpile.db"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO media_type_names (media_type_id, locale, name, plural)
+             SELECT id, 'es', 'Película', 'Películas' FROM media_types WHERE slug = 'movie'",
+        )
+        .unwrap();
+    let movie = || client.media_types().unwrap().remove(0);
+    let window = open_types(&backend, cx);
+
+    update(window, cx, |window, cx| window.click(("type", 0usize), cx));
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("delete-type").disabled(), Some(true));
+        window.click(("language", 1usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("type-name").value(), Some("Filme"));
+        for id in ["type-name", "type-plural"] {
+            window.click(id, cx);
+            window.press("secondary-a", cx);
+            window.press("backspace", cx);
+        }
+    });
+    update(window, cx, |window, cx| {
+        let label = window.find(("language", 1usize)).label().map(str::to_owned);
+        assert_eq!(label.as_deref(), Some("Português, translation missing"));
+        window.click(("language", 0usize), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find("type-name").value(), Some("Movie"));
+        retype("type-name", "Film", window, cx);
+        window.press("enter", cx);
+    });
+    // A língua apagada sai, e a que o produto não fala fica.
+    let saved = movie();
+    assert_eq!(saved.names.keys().collect::<Vec<_>>(), ["en", "es"]);
+    assert_eq!(saved.names["en"].name, "Film");
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(("type", 0usize)).label(), Some("Film"));
+        window.click(("type", 1usize), cx);
+    });
+
+    // Sem obra nenhuma, dá para apagar.
+    update(window, cx, |window, cx| window.click("delete-type", cx));
+    update(window, cx, |window, _| {
+        assert!(window.try_find("delete-type").is_none());
+        assert!(window.try_find(("type", 5usize)).is_none());
+    });
+    assert_eq!(client.media_types().unwrap().len(), 5);
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn decides_who_answers_for_a_type(cx: &mut TestAppContext) {
+    let dir = TempDir::new("type-providers");
+    let (backend, client) = signed_in(&dir, cx);
+    let new = json!({ "icon": "book", "names": { "en": { "name": "Novel", "plural": "Novels" } } });
+    client.add_type(new).unwrap();
+    let novel = || client.media_types().unwrap().pop().unwrap();
+    let anilist = |window: &Window| {
+        let named = |index: usize| window.find(("provider", index)).label() == Some("AniList");
+        (0..).find(|index| named(*index)).unwrap()
+    };
+    let window = open_types(&backend, cx);
+
+    update(window, cx, |window, cx| window.click(("type", 6usize), cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find(("source", 0usize)).is_none());
+        window.click("add-provider", cx);
+    });
+    update(window, cx, |window, cx| {
+        let index = anilist(window);
+        window.click(("provider", index), cx);
+    });
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(("like", 0usize)).label(), Some("Anime"));
+        assert_eq!(window.find(("like", 1usize)).label(), Some("Manga"));
+        window.click(("like", 1usize), cx);
+    });
+    assert_eq!(novel().providers, ["anilist"]);
+    // Com um só não há o que escolher.
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("menu-back").is_none());
+        assert!(window.try_find(("source", 0usize)).is_none());
+        window.click("add-provider", cx);
+    });
+    update(window, cx, |window, cx| {
+        window.click(("provider", 0usize), cx)
+    });
+    update(window, cx, |window, cx| window.click(("like", 0usize), cx));
+    assert_eq!(novel().effective_provider, None);
+    update(window, cx, |window, cx| {
+        assert_eq!(window.find(("source", 0usize)).label(), Some("AniList"));
+        window.click(("source", 0usize), cx);
+    });
+    assert_eq!(novel().effective_provider.as_deref(), Some("anilist"));
+
+    // Quem tem obra apontando para ele não sai, e a tela diz quantas.
+    let id = add(&client, "novel", "Kino", None) as i64;
+    client.link(id, "anilist", "1").unwrap();
+    update(window, cx, |window, cx| {
+        window.click(("stop-using", 0usize), cx)
+    });
+    update(window, cx, |window, cx| {
+        let why = told(window, "still-linked");
+        assert!(why.starts_with("1 title already points at it."), "{why}");
+        window.click(("stop-using", 1usize), cx);
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("still-linked").is_none());
+        assert!(window.try_find(("stop-using", 1usize)).is_none());
+    });
+    assert_eq!(novel().providers, ["anilist"]);
+    backend.close().unwrap();
+}

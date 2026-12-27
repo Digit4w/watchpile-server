@@ -73,7 +73,7 @@ impl From<&Provider> for ProviderInfo {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct ProviderName {
     pub slug: String,
     pub name: String,
