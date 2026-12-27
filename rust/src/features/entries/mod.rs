@@ -3,6 +3,8 @@
 
 mod links;
 
+pub use links::Link;
+
 use anyhow::Result;
 use axum::{
     Json, Router,

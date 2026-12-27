@@ -250,6 +250,100 @@ fn moves_an_entry_without_reordering_the_list(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn adds_a_title_and_fixes_it(cx: &mut TestAppContext) {
+    let dir = TempDir::new("form");
+    let (backend, client) = signed_in(&dir, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let window = open(&backend, cx);
+    let entries = || client.entries(&Filters::default(), Sort::Title).unwrap();
+
+    update(window, cx, |window, cx| window.click("add-first", cx));
+    update(window, cx, |window, cx| {
+        // O campo do título já espera a digitação, e vazio não se envia.
+        assert_eq!(window.find("entry-title").focused(), Some(true));
+        window.press("enter", cx);
+    });
+    assert!(entries().is_empty());
+    update(window, cx, |window, cx| {
+        window.input("Berserk", cx);
+        window.click("pick-manga", cx);
+        window.click(("pick-status", Status::Planned as usize), cx);
+        window.click("entry-total", cx);
+        // Letra não entra num total.
+        window.input("4x2", cx);
+    });
+    update(window, cx, |window, cx| window.click("save-entry", cx));
+    let added = entries().remove(0);
+    assert_eq!((added.title.as_str(), added.total), ("Berserk", Some(42)));
+    assert_eq!(added.media_type, "manga");
+    assert_eq!(added.status, Status::Planned);
+    let id = added.id as usize;
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("entry-title").is_none());
+        assert_eq!(count(window), "1 title");
+        window.click(("actions", id), cx);
+    });
+
+    update(window, cx, |window, cx| window.click("edit", cx));
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("edit").is_none());
+        assert_eq!(window.find("entry-title").focused(), Some(true));
+        // Nada mudou, então não há o que salvar.
+        window.click("save-entry", cx);
+    });
+    update(window, cx, |window, cx| {
+        window.press("secondary-a", cx);
+        window.input("Berserk Deluxe", cx);
+        // Filme não conta partes, e o campo do total some.
+        window.click("pick-movie", cx);
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("entry-total").is_none());
+        window.click("entry-title", cx);
+        window.press("enter", cx);
+    });
+    let edited = entries().remove(0);
+    assert_eq!(edited.title, "Berserk Deluxe");
+    assert_eq!(
+        (edited.media_type.as_str(), edited.total),
+        ("movie", Some(1))
+    );
+    assert_eq!(edited.status, Status::Planned);
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn a_linked_title_keeps_its_type(cx: &mut TestAppContext) {
+    let dir = TempDir::new("linked");
+    let (backend, client) = signed_in(&dir, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let entry = client
+        .add_entry(json!({
+            "mediaType": "manga",
+            "title": "Berserk",
+            "source": { "provider": "kitsu", "externalId": "1" },
+        }))
+        .unwrap();
+    let window = open(&backend, cx);
+    update(window, cx, |window, cx| {
+        window.click(("actions", entry.id as usize), cx);
+    });
+    update(window, cx, |window, cx| window.click("edit", cx));
+    update(window, cx, |window, _| {
+        assert!(window.find("pick-manga").visible());
+        assert!(window.try_find("pick-anime").is_none());
+        assert!(
+            window
+                .find("type-locked")
+                .label()
+                .unwrap()
+                .contains("Kitsu")
+        );
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
 fn sets_the_exact_progress_from_the_card(cx: &mut TestAppContext) {
     let dir = TempDir::new("exact");
     let (backend, client) = signed_in(&dir, cx);

@@ -23,7 +23,7 @@ outro achar a própria biblioteca. As variáveis de ambiente são as do servidor
 | --- | --- | --- |
 | `/login` | entrar, criar a primeira conta, sair | |
 | `/setup` | | idioma e tipos da instalação |
-| `/library` | quatro modos, busca, filtros, ordenação, `+`/`−`, progresso exato, status, reler do provedor, remover e capas | adicionar e editar obra, pôr em pilha, abrir a obra |
+| `/library` | quatro modos, busca, filtros, ordenação, `+`/`−`, progresso exato, status, adicionar, editar, reler do provedor, remover e capas | pôr em pilha, abrir a obra |
 | `/library/:id`, `/search/:provider/:id` | | tudo |
 | `/` (Home) | | tudo |
 | `/piles`, `/piles/:id` | | tudo |

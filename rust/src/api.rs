@@ -4,7 +4,7 @@
 pub use crate::{
     features::{
         auth::Credentials,
-        entries::{Entry, Sort, Status},
+        entries::{Entry, Link, Sort, Status},
         media_types::MediaType,
         preferences::Visibility,
         setup,

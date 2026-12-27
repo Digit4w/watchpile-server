@@ -3,7 +3,7 @@
 use crate::client::Client;
 use anyhow::{Result, anyhow};
 use gpui_kit::*;
-use image::{Frame, imageops::FilterType};
+use image::{DynamicImage, Frame, imageops::FilterType};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use watchpile_server::api::Entry;
@@ -120,18 +120,55 @@ impl Covers {
     }
 }
 
-fn load(client: &Client, path: &str, (width, height): (u32, u32)) -> Result<Arc<RenderImage>> {
+/// Corta a capa na proporção da caixa e a reduz se for maior. O GPUI não corta o que
+/// passa da caixa, então a proporção errada vazaria por baixo da carta.
+fn fit(image: DynamicImage, (width, height): (u32, u32)) -> DynamicImage {
+    if image.width() > width && image.height() > height {
+        return image.resize_to_fill(width, height, FilterType::CatmullRom);
+    }
+    let scale = f64::min(
+        f64::from(image.width()) / f64::from(width),
+        f64::from(image.height()) / f64::from(height),
+    );
+    let part = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
+    let (width, height) = (part(width), part(height));
+    let left = image.width().saturating_sub(width) / 2;
+    let top = image.height().saturating_sub(height) / 2;
+    image.crop_imm(left, top, width, height)
+}
+
+fn load(client: &Client, path: &str, size: (u32, u32)) -> Result<Arc<RenderImage>> {
     let bytes = client
         .art(path)
         .map_err(|failure| anyhow!("no cover: {failure:?}"))?;
-    let mut image = image::load_from_memory(&bytes)?;
-    if image.width() > width && image.height() > height {
-        image = image.resize_to_fill(width, height, FilterType::CatmullRom);
-    }
-    let mut pixels = image.into_rgba8();
+    let image = image::load_from_memory(&bytes)?;
+    let mut pixels = fit(image, size).into_rgba8();
     // O GPUI espera BGRA.
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
     Ok(Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit;
+    use core::prelude::v1::test;
+    use image::DynamicImage;
+
+    #[test]
+    fn a_cover_always_has_the_shape_of_its_box() {
+        for (cover, expected) in [
+            // Maior que a caixa: reduzida.
+            ((1000, 1500), (300, 400)),
+            // Menor: só cortada, sem inventar pixel.
+            ((200, 300), (200, 267)),
+            ((200, 200), (150, 200)),
+            // Maior num lado só.
+            ((1000, 200), (150, 200)),
+        ] {
+            let image = fit(DynamicImage::new_rgb8(cover.0, cover.1), (300, 400));
+            assert_eq!((image.width(), image.height()), expected, "{cover:?}");
+        }
+    }
 }

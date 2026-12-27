@@ -2,6 +2,7 @@
 mod actions;
 mod entry;
 mod fit;
+mod form;
 mod header;
 
 use crate::art::Covers;
@@ -14,7 +15,7 @@ use crate::widgets::notice;
 use actions::Open;
 use entry::{EntryView, column_labels};
 use fit::Grid;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
@@ -285,12 +286,12 @@ impl Library {
         self.types.iter().find(|info| info.slug == slug)
     }
 
-    /// Os tipos que esta pessoa vê. O que está filtrando fica, mesmo escondido.
-    fn offered(&self) -> impl Iterator<Item = &MediaType> {
-        self.types.iter().filter(|info| {
-            !self.hidden.contains(&info.slug)
-                || self.filters.media_type.as_ref() == Some(&info.slug)
-        })
+    /// Os tipos que esta pessoa vê. O que já está escolhido fica, mesmo escondido.
+    fn offered<'a>(&'a self, chosen: Option<&'a str>) -> impl Iterator<Item = &'a MediaType> {
+        let chosen = chosen.or(self.filters.media_type.as_deref());
+        self.types
+            .iter()
+            .filter(move |info| !self.hidden.contains(&info.slug) || chosen == Some(&info.slug))
     }
 
     fn width(window: &Window) -> f32 {
@@ -407,7 +408,12 @@ impl Library {
                     .on_click(cx.listener(|this, _, _, cx| this.reload(Duration::ZERO, cx))),
             )
         } else if self.total == Some(0) {
-            notice(copy::EMPTY, copy::EMPTY_BODY, palette.line, cx)
+            notice(copy::EMPTY, copy::EMPTY_BODY, palette.line, cx).child(
+                Button::new("add-first")
+                    .primary()
+                    .label(copy::ADD)
+                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+            )
         } else {
             notice(copy::NO_MATCH, copy::NO_MATCH_BODY, palette.line, cx).child(
                 Button::new("clear-filters")

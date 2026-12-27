@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use ureq::http::{Response, header};
 use ureq::{RequestBuilder, typestate::WithBody};
-use watchpile_server::api::{Credentials, Entry, MediaType, Sort, Status, User, Visibility, setup};
+use watchpile_server::api::{
+    Credentials, Entry, Link, MediaType, Sort, Status, User, Visibility, setup,
+};
 
 #[derive(Debug)]
 pub enum Failure {
@@ -171,7 +173,6 @@ impl Client {
         )?)
     }
 
-    #[cfg(test)]
     pub fn add_entry(&self, entry: Value) -> Result<Entry> {
         read(self.post("/api/entries", entry)?)
     }
@@ -182,8 +183,15 @@ impl Client {
     }
 
     pub fn set_status(&self, id: i64, status: Status) -> Result<Entry> {
-        let path = format!("/api/entries/{id}");
-        read(self.patch(&path, json!({ "status": status }))?)
+        self.edit(id, json!({ "status": status }))
+    }
+
+    pub fn edit(&self, id: i64, changes: Value) -> Result<Entry> {
+        read(self.patch(&format!("/api/entries/{id}"), changes)?)
+    }
+
+    pub fn links(&self, id: i64) -> Result<Vec<Link>> {
+        self.get(&format!("/api/entries/{id}/links"))
     }
 
     /// Relê a obra no provedor: o total, a capa e o que a tela dela mostra.
