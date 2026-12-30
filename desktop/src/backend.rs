@@ -72,11 +72,14 @@ fn client_dist() -> Option<PathBuf> {
     if cfg!(debug_assertions) {
         return Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/dist"));
     }
+    // Onde o `package.mjs` o deixa em cada sistema.
     let beside = std::env::current_exe().ok()?;
     Some(beside.parent()?.join(if cfg!(target_os = "macos") {
         "../Resources/client-dist"
-    } else {
+    } else if cfg!(windows) {
         "client-dist"
+    } else {
+        "../lib/watchpile/client-dist"
     }))
 }
 
