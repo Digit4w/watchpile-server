@@ -2,7 +2,7 @@
 //! capítulo. Não são guardadas, porque marcar uma é só mover o contador.
 
 use anyhow::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
@@ -14,14 +14,14 @@ use super::{
 };
 use crate::{App, log::Level};
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Unit {
-    number: i64,
-    title: Option<String>,
-    synopsis: Option<String>,
-    art: Option<String>,
-    date: Option<String>,
-    runtime: Option<i64>,
+    pub number: i64,
+    pub title: Option<String>,
+    pub synopsis: Option<String>,
+    pub art: Option<String>,
+    pub date: Option<String>,
+    pub runtime: Option<i64>,
 }
 
 fn read(item: &Value, map: &UnitMap, provider: &Provider) -> Option<Unit> {
@@ -89,13 +89,13 @@ pub async fn fetch(
     Ok(Some(units))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Group {
-    number: i64,
+    pub number: i64,
     /// Escrito pelo provedor: "Season 1".
-    name: String,
-    count: Option<i64>,
-    art: Option<String>,
+    pub name: String,
+    pub count: Option<i64>,
+    pub art: Option<String>,
 }
 
 /// Os grupos vêm na mesma resposta do detalhe.

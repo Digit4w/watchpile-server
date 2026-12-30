@@ -3,7 +3,9 @@
 use anyhow::{Context as _, Result};
 use std::path::{Path, PathBuf};
 use tokio::runtime::Runtime;
-use watchpile_server::{Server, config::Config};
+use watchpile_server::Server;
+use watchpile_server::api::Installer;
+use watchpile_server::config::{Config, DEFAULT_PORT};
 
 pub struct Backend {
     /// As tarefas do servidor vivem nele.
@@ -14,22 +16,47 @@ pub struct Backend {
 
 impl Backend {
     /// Sobe com os dados na pasta do app, ou onde o ambiente mandar.
-    pub fn start() -> Result<Self> {
-        Self::start_with(|name| std::env::var(name).ok())
+    pub fn start(installer: Option<Installer>) -> Result<Self> {
+        Self::start_configured(
+            |name| std::env::var(name).ok(),
+            |config| {
+                config.installer = installer;
+                #[cfg(feature = "driver")]
+                if let Ok(feed) = std::env::var("WATCHPILE_DRIVER_UPDATE_FEED")
+                    && !feed.trim().is_empty()
+                {
+                    config.update_feed = feed;
+                }
+            },
+        )
     }
 
+    #[cfg(test)]
     pub fn start_with(var: impl Fn(&str) -> Option<String>) -> Result<Self> {
+        Self::start_configured(var, |_| {})
+    }
+
+    pub fn start_configured(
+        var: impl Fn(&str) -> Option<String>,
+        configure: impl FnOnce(&mut Config),
+    ) -> Result<Self> {
         let default_db = data_dir().map(|dir| dir.join("watchpile.db"));
-        let config = Config::from_vars(|name| {
+        let client_dist = client_dist();
+        let mut config = Config::from_vars(|name| {
             var(name).or_else(|| match name {
                 "WATCHPILE_DB_PATH" => default_db.as_ref()?.to_str().map(str::to_owned),
-                // Qualquer porta livre: quem usa o app não digita o endereço.
+                // Qualquer porta livre: a janela a descobre sozinha.
                 "PORT" => Some("0".to_owned()),
                 "WATCHPILE_HOST_CONTROL" => Some("ui".to_owned()),
-                "WATCHPILE_SERVE_CLIENT" => Some("false".to_owned()),
+                "WATCHPILE_CLIENT_DIST_PATH" => client_dist.as_ref()?.to_str().map(str::to_owned),
                 _ => None,
             })
         })?;
+        // Quem abre de outro aparelho digita o endereço, e ele não pode mudar a cada vez.
+        config.open_port = var("PORT")
+            .is_none_or(|port| port.trim().is_empty())
+            .then_some(DEFAULT_PORT);
+        configure(&mut config);
         let data_dir = config
             .db_path
             .parent()
@@ -58,6 +85,23 @@ impl Backend {
     pub fn close(self) -> Result<()> {
         self.server.close()
     }
+}
+
+/// O client web, para quem abre de outro aparelho. Empacotado ele viaja com o app, e em
+/// desenvolvimento é o build do repositório ao lado.
+fn client_dist() -> Option<PathBuf> {
+    if cfg!(debug_assertions) {
+        return Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/dist"));
+    }
+    // Onde o `package.mjs` o deixa em cada sistema.
+    let beside = std::env::current_exe().ok()?;
+    Some(beside.parent()?.join(if cfg!(target_os = "macos") {
+        "../Resources/client-dist"
+    } else if cfg!(windows) {
+        "client-dist"
+    } else {
+        "../lib/watchpile/client-dist"
+    }))
 }
 
 /// A mesma pasta do app em Electron, para quem troca de um para o outro achar a

@@ -1,7 +1,9 @@
 //! As cores vêm do `tokens.css`, lido na compilação. Ele é cópia do client web,
 //! como o de lá é cópia do `design/`: mudou num, copia nos outros.
+use gpui_kit::base::animation::cubic_bezier;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
+use std::time::Duration;
 
 const TOKENS: &str = include_str!("../tokens.css");
 
@@ -15,7 +17,12 @@ pub struct Palette {
     pub muted: Hsla,
     pub faint: Hsla,
     pub danger: Hsla,
+    /// O texto sobre `danger`.
+    pub danger_ink: Hsla,
+    pub warning: Hsla,
+    pub success: Hsla,
     pub accent: Hsla,
+    pub glass: Hsla,
 }
 
 impl Global for Palette {}
@@ -31,8 +38,24 @@ impl ActivePalette for App {
 }
 
 /// `--radius-*`.
+pub const RADIUS_SM: Pixels = px(10.);
 pub const RADIUS_MD: Pixels = px(12.);
 pub const RADIUS_LG: Pixels = px(16.);
+
+/// `--motion-chrome`.
+pub const CHROME: Duration = Duration::from_millis(220);
+
+/// `--ease-chrome`.
+pub fn chrome_ease() -> impl Fn(f32) -> f32 {
+    cubic_bezier(0.2, 0., 0., 1.)
+}
+
+pub fn chrome_motion() -> Animation {
+    Animation::new(CHROME).with_easing(chrome_ease())
+}
+
+/// `--opacity-disabled`.
+pub const DISABLED: f32 = 0.7;
 
 fn token(name: &str) -> Hsla {
     let start = format!("--color-{name}: oklch(");
@@ -87,7 +110,11 @@ pub fn init(cx: &mut App) {
         muted: token("muted"),
         faint: token("faint"),
         danger: token("danger"),
+        danger_ink: token("danger-ink"),
+        warning: token("warning"),
+        success: token("success"),
         accent: token("accent"),
+        glass: token("glass"),
     };
     cx.set_global(palette);
 
@@ -111,6 +138,8 @@ pub fn init(cx: &mut App) {
     colors.input = palette.line;
     colors.ring = palette.ink;
     tokens.radius.md = RADIUS_MD;
+    // A barra de título é a do sistema, fora da janela.
+    theme.sheet.margin_top = px(0.);
     theme.apply_semantic_tokens(&tokens);
 }
 

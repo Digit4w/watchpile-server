@@ -26,16 +26,14 @@ Bun.serve     ❌  usar Hono com adapter Node
 
 O motivo é o Electron, que embute Node: API exclusiva do Bun não funciona dentro do app empacotado (brief, 3.2). Isto não é preferência, é requisito de portabilidade — e é o tipo de coisa que só quebra meses depois, na hora de empacotar.
 
-### São dois servidores — 26/12/2026
+### São dois servidores — 26/12/2026 (troca nas releases em 29/12/2026)
 
-O servidor foi reescrito em Rust, em `rust/`, com a mesma API e o mesmo banco. **A
-imagem do Docker roda o de Rust, e o app de desktop roda o de Node**, até existir o
-desktop em Rust. Defeito nos dois se corrige nos dois. O que já foi portado, como se confere e
-o que muda de propósito estão em [`rust/README.md`](rust/README.md).
-
-**O desktop em Rust está nascendo em `desktop/`**, tela a tela, com o servidor de
-`rust/` dentro do mesmo processo. Ele ainda não sai nas releases. O que já existe, e
-as regras de lá, estão em [`desktop/README.md`](desktop/README.md).
+O servidor foi reescrito em Rust, em `rust/`, com a mesma API e o mesmo banco. **Tanto
+a imagem do Docker quanto o app de desktop publicado nas releases (`v0.4.0+`) rodam o
+código em Rust (`rust/` e `desktop/`).** O servidor em Node e o wrapper em Electron
+ainda ficam no repositório até o teste da `v0.4.0` no Windows confirmar a troca. O que
+foi portado, como se confere e o que muda de propósito estão em
+[`rust/README.md`](rust/README.md) e [`desktop/README.md`](desktop/README.md).
 
 ## Estrutura
 

@@ -35,33 +35,33 @@ pub fn router() -> Router<App> {
         .route("/{slug}/test", post(test))
 }
 
-#[derive(Serialize)]
-struct CredentialState {
-    key: String,
-    label: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    help: Option<String>,
-    configured: bool,
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CredentialState {
+    pub key: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    pub configured: bool,
     /// O fim da chave, para reconhecê-la.
-    hint: Option<String>,
-    source: Source,
+    pub hint: Option<String>,
+    pub source: Source,
     /// Quem hospeda fixou a chave, e a tela não consegue trocá-la.
-    overridden: bool,
+    pub overridden: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct Public {
-    slug: String,
-    name: String,
-    base_url: String,
-    attribution: Option<String>,
-    auth_style: String,
-    credentials: Vec<CredentialState>,
-    option_values: IndexMap<String, Value>,
-    options: Vec<OptionSpec>,
-    media_types: Vec<String>,
-    ready: bool,
+pub struct Public {
+    pub slug: String,
+    pub name: String,
+    pub base_url: String,
+    pub attribution: Option<String>,
+    pub auth_style: String,
+    pub credentials: Vec<CredentialState>,
+    pub option_values: IndexMap<String, Value>,
+    pub options: Vec<OptionSpec>,
+    pub media_types: Vec<String>,
+    pub ready: bool,
 }
 
 fn hint(value: &str) -> Option<String> {
@@ -224,13 +224,13 @@ impl Validate for TestBody {
 
 /// O teste em si deu certo mesmo quando a resposta é que não deu, e por isso é
 /// sempre 200.
-#[derive(Serialize)]
-struct Outcome {
-    ok: bool,
-    status: Option<u16>,
-    message: String,
+#[derive(Serialize, Deserialize)]
+pub struct Outcome {
+    pub ok: bool,
+    pub status: Option<u16>,
+    pub message: String,
     /// O que o provedor escreveu.
-    detail: Option<String>,
+    pub detail: Option<String>,
 }
 
 /// Vale a chave digitada, sem precisar salvar antes.

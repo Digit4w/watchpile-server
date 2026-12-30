@@ -449,12 +449,12 @@ fn delete_file(path: &FilePath) -> Result<()> {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
-    files: i64,
-    bytes: i64,
-    limit_bytes: u64,
+    pub files: i64,
+    pub bytes: i64,
+    pub limit_bytes: u64,
 }
 
 pub fn usage(connection: &Connection, limit_bytes: u64) -> rusqlite::Result<Usage> {

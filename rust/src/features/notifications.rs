@@ -38,17 +38,17 @@ pub fn router() -> Router<App> {
 /// parâmetros são `?1` (id) e `?2` (é admin).
 const VISIBLE: &str = "(user_id = ?1 OR (?2 AND audience = 'instance'))";
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Notification {
-    id: i64,
-    audience: String,
-    severity: String,
-    kind: String,
-    params: Map<String, Value>,
-    created_at: String,
-    read: bool,
-    dismissed: bool,
+pub struct Notification {
+    pub id: i64,
+    pub audience: String,
+    pub severity: String,
+    pub kind: String,
+    pub params: Map<String, Value>,
+    pub created_at: String,
+    pub read: bool,
+    pub dismissed: bool,
 }
 
 /// Só texto e número, que é o que a tela sabe pôr numa frase.
@@ -78,9 +78,9 @@ enum Include {
     All,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Audience {
+pub enum Audience {
     Instance,
     User,
 }
@@ -99,11 +99,11 @@ struct ListQuery {
     cursor: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Page {
-    notifications: Vec<Notification>,
-    next_cursor: Option<i64>,
+pub struct Page {
+    pub notifications: Vec<Notification>,
+    pub next_cursor: Option<i64>,
 }
 
 async fn list(
@@ -176,11 +176,11 @@ async fn list(
     Ok(Json(page))
 }
 
-#[derive(Serialize)]
-struct Unread {
-    count: i64,
+#[derive(Default, Serialize, Deserialize)]
+pub struct Unread {
+    pub count: i64,
     /// A pior entre as não lidas.
-    severity: Option<String>,
+    pub severity: Option<String>,
 }
 
 fn unread(connection: &Connection, user: &User) -> rusqlite::Result<Unread> {
@@ -297,12 +297,13 @@ fn reconcile(connection: &mut Connection, log: &Log, user: &User) -> Result<()> 
     let mut still_true = Vec::new();
     for condition in conditions {
         let key = format!("instance:{}:{}", condition.kind, condition.subject);
-        // Sem o `NOT EXISTS` cada leitura do sino gastaria um id.
+        // Sem o `NOT EXISTS` cada leitura do sino gastaria um id; olhar também as
+        // dispensadas impede que um aviso dispensado volte como não lido enquanto a
+        // condição continua valendo.
         transaction.execute(
             "INSERT INTO notifications (audience, severity, kind, params, dedupe_key)
              SELECT 'instance', ?1, ?2, ?3, ?4
-              WHERE NOT EXISTS (SELECT 1 FROM notifications
-                                 WHERE dedupe_key = ?4 AND dismissed_at IS NULL)",
+              WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE dedupe_key = ?4)",
             (condition.severity, condition.kind, condition.params, &key),
         )?;
         still_true.push(key);

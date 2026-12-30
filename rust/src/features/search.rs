@@ -45,22 +45,22 @@ struct SearchQuery {
     provider: Option<String>,
 }
 
-#[derive(Serialize)]
-struct Results {
-    results: Vec<Found>,
-    provider: ProviderInfo,
+#[derive(Serialize, Deserialize)]
+pub struct Results {
+    pub results: Vec<Found>,
+    pub provider: ProviderInfo,
     /// Quem mais poderia ter respondido.
-    sources: Vec<ProviderName>,
+    pub sources: Vec<ProviderName>,
     /// Dos resultados, o que já é da pessoa: id externo → id da obra.
-    owned: HashMap<String, i64>,
-    cached: bool,
+    pub owned: HashMap<String, i64>,
+    pub cached: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct ProviderInfo {
-    slug: String,
-    name: String,
-    attribution: Option<String>,
+    pub slug: String,
+    pub name: String,
+    pub attribution: Option<String>,
 }
 
 impl From<&Provider> for ProviderInfo {
@@ -73,10 +73,31 @@ impl From<&Provider> for ProviderInfo {
     }
 }
 
-#[derive(Serialize)]
-struct ProviderName {
-    slug: String,
-    name: String,
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ProviderName {
+    pub slug: String,
+    pub name: String,
+}
+
+/// Por que não houve onde procurar.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Obstacle {
+    NoProvider,
+    NotConfigured,
+    RateLimited,
+    ProviderRefused,
+    ProviderDown,
+    Unreachable,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Refusal {
+    pub message: String,
+    pub reason: Obstacle,
+    /// O que o provedor escreveu.
+    pub provider_message: Option<String>,
 }
 
 /// Quem responde: o pedido, a preferência da pessoa, o padrão do admin, ou o
@@ -138,16 +159,20 @@ pub fn owned(
         .collect()
 }
 
-fn unavailable(reason: &str, message: String, provider_message: Option<String>) -> Error {
+fn unavailable(reason: Obstacle, message: String, provider_message: Option<String>) -> Error {
     Error::Refused(
         StatusCode::SERVICE_UNAVAILABLE,
-        json!({ "message": message, "reason": reason, "providerMessage": provider_message }),
+        json!(Refusal {
+            message,
+            reason,
+            provider_message,
+        }),
     )
 }
 
 fn no_provider() -> Error {
     unavailable(
-        "no-provider",
+        Obstacle::NoProvider,
         "No provider is set up for this media type, so there is nowhere to search. An admin can connect one in settings.".into(),
         None,
     )
@@ -156,36 +181,38 @@ fn no_provider() -> Error {
 fn refusal(name: &str, failure: Failure) -> Error {
     let refused = |status, sentence| {
         unavailable(
-            "provider-refused",
+            Obstacle::ProviderRefused,
             format!("{name} refused the search ({status}). An admin can check its settings."),
             sentence,
         )
     };
     match failure {
         Failure::MissingCredential(_) | Failure::UnsupportedAuth => unavailable(
-            "not-configured",
+            Obstacle::NotConfigured,
             format!(
                 "{name} needs to be configured before it can be searched. An admin can do that in settings."
             ),
             None,
         ),
         Failure::RateLimited => unavailable(
-            "rate-limited",
+            Obstacle::RateLimited,
             "Too many searches at once. Try again in a moment.".into(),
             None,
         ),
         Failure::Refused(status, sentence) => refused(status, sentence),
         Failure::TokenRefused(status) => refused(status, None),
         Failure::Down(status) => unavailable(
-            "provider-down",
+            Obstacle::ProviderDown,
             format!(
                 "{name} is failing on its own side ({status}). Nothing to fix here — try again later."
             ),
             None,
         ),
-        Failure::Unreachable | Failure::TokenUnreachable | Failure::NotFound => {
-            unavailable("unreachable", format!("{name} could not be reached."), None)
-        }
+        Failure::Unreachable | Failure::TokenUnreachable | Failure::NotFound => unavailable(
+            Obstacle::Unreachable,
+            format!("{name} could not be reached."),
+            None,
+        ),
     }
 }
 

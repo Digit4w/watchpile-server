@@ -69,36 +69,36 @@ pub fn source_of(
         .optional()
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Details {
-    provider: ProviderInfo,
-    external_id: String,
-    title: String,
-    year: Option<i64>,
-    synopsis: Option<String>,
-    art: Option<String>,
-    subtype: Option<String>,
-    total: Option<i64>,
-    score: Option<f64>,
-    votes: Option<i64>,
-    relations: Vec<Relation>,
-    recommendations: Vec<Relation>,
-    links: Vec<Link>,
-    owned_entry_id: Option<i64>,
-    unit_groups: Vec<Group>,
+    pub provider: ProviderInfo,
+    pub external_id: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub synopsis: Option<String>,
+    pub art: Option<String>,
+    pub subtype: Option<String>,
+    pub total: Option<i64>,
+    pub score: Option<f64>,
+    pub votes: Option<i64>,
+    pub relations: Vec<Relation>,
+    pub recommendations: Vec<Relation>,
+    pub links: Vec<Link>,
+    pub owned_entry_id: Option<i64>,
+    pub unit_groups: Vec<Group>,
     /// Como o provedor chama os grupos. Nulo quando não há nenhum.
-    unit_group_label: Option<String>,
-    has_units: bool,
+    pub unit_group_label: Option<String>,
+    pub has_units: bool,
     /// Presente quando o provedor não respondeu, e isto é a cópia guardada.
-    snapshot: Option<Stale>,
+    pub snapshot: Option<Stale>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Stale {
-    fetched_at: String,
-    reason: Reason,
+pub struct Stale {
+    pub fetched_at: String,
+    pub reason: Reason,
 }
 
 fn no_such_title() -> Error {
@@ -276,9 +276,9 @@ pub async fn of_entry(
     Ok(Json(resolve(&app, title, provider, Some(id)).await?))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Units {
-    units: Vec<Unit>,
+    pub units: Vec<Unit>,
 }
 
 async fn units_of(app: &App, title: Title, group: Option<i64>) -> Result<Json<Units>, Error> {

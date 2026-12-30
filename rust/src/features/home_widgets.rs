@@ -9,7 +9,10 @@ use axum::{
     http::StatusCode,
     routing::{get, patch},
 };
-use rusqlite::{Connection, Row, ToSql, types::Assign};
+use rusqlite::{
+    Connection, Row, ToSql,
+    types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -34,21 +37,22 @@ pub fn router() -> Router<App> {
         .route("/{id}/entries/{entry_id}", patch(move_entry))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct Widget {
-    id: i64,
-    r#type: String,
-    title: Option<String>,
-    item_count: Option<i64>,
-    x: i64,
-    y: i64,
-    w: i64,
-    h: i64,
-    created_at: String,
-    updated_at: String,
-    filter: Value,
-    pile_ids: Value,
+pub struct Widget {
+    pub id: i64,
+    pub r#type: Kind,
+    pub title: Option<String>,
+    pub item_count: Option<i64>,
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    pub filter: Value,
+    /// Sem nenhuma, o widget mostra a biblioteca inteira.
+    pub pile_ids: Vec<i64>,
 }
 
 fn select(tail: &str) -> String {
@@ -74,7 +78,7 @@ fn from_row(row: &Row) -> rusqlite::Result<Widget> {
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
         filter: row.get(10)?,
-        pile_ids: row.get(11)?,
+        pile_ids: crate::db::json(row, 11)?,
     })
 }
 
@@ -123,9 +127,9 @@ async fn list(user: User, State(app): State<App>) -> Result<Json<Vec<Widget>>, E
     Ok(Json(widgets))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub enum Kind {
     List,
     Grid,
     Scroll,
@@ -144,22 +148,34 @@ impl ToSql for Kind {
     }
 }
 
+impl FromSql for Kind {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        Ok(match value.as_str()? {
+            "list" => Self::List,
+            "grid" => Self::Grid,
+            "scroll" => Self::Scroll,
+            "stats" => Self::Stats,
+            _ => return Err(FromSqlError::InvalidType),
+        })
+    }
+}
+
 /// Campo desconhecido é recusado: um filtro que ninguém aplica pareceria aplicado.
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Filter {
+pub struct Filter {
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    media_type: Option<Vec<String>>,
+    pub media_type: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    status: Option<Vec<Status>>,
+    pub status: Option<Vec<Status>>,
 }
 
 impl Filter {

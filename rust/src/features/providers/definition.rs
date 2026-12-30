@@ -63,14 +63,14 @@ pub struct CredentialSpec {
     pub help: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone)]
 pub struct OptionSpec {
     pub key: String,
     /// `boolean` ou `string`.
     #[serde(rename = "type")]
     pub kind: String,
-    label: String,
-    default: Value,
+    pub label: String,
+    pub default: Value,
 }
 
 /// O corpo do pedido, para quem só responde a `POST`.

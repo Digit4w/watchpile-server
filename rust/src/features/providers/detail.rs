@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
@@ -18,7 +18,7 @@ use super::{
 use crate::{App, log::Level};
 
 /// O que a tela sabe explicar quando o provedor não respondeu.
-#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Reason {
     NotConfigured,
@@ -80,10 +80,10 @@ pub async fn fetch(
     }))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Link {
-    label: String,
-    url: String,
+    pub label: String,
+    pub url: String,
 }
 
 /// O que o provedor diz da obra em si. É também o que fica guardado para quando ele
@@ -154,17 +154,17 @@ impl Work {
 }
 
 /// Outra obra do MESMO catálogo. O tipo faz parte do endereço dela.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Relation {
-    kind: Option<String>,
-    provider: String,
-    external_id: String,
+    pub kind: Option<String>,
+    pub provider: String,
+    pub external_id: String,
     #[serde(rename = "type")]
-    media_type: String,
-    title: String,
-    year: Option<i64>,
-    art: Option<String>,
+    pub media_type: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub art: Option<String>,
 }
 
 /// Como este provedor chama cada tipo nosso.

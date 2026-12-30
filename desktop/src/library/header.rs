@@ -1,0 +1,285 @@
+//! As duas faixas do cabeçalho: o conjunto em cima, o recorte embaixo. E o menu
+//! que guarda tudo o que não cabe à vista.
+use super::entry::{STATUSES, type_icon};
+use super::fit::chips_fit;
+use super::{Library, PADDING};
+use crate::assets::icon;
+use crate::copy::{entry, library as copy, nav};
+use crate::prefs::ViewMode;
+use crate::theme::ActivePalette as _;
+use crate::widgets::{
+    LABELS_MAIN, Pressable, chip, chip_tint, choose, menu_axis, menu_back, menu_row, menu_section,
+    menu_separator, sort_and_view, top, view_modes,
+};
+use gpui_kit::component::Icon;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::popover::{Popover, PopoverState};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use watchpile_server::api::Sort;
+
+const GAP: f32 = 8.;
+const CHIP_TEXT: Pixels = px(14.);
+/// Respiro e borda de um chip, e o que um ícone acrescenta a ele.
+const CHIP_FRAME: f32 = 26.;
+const CHIP_ICON: f32 = 14. + 6.;
+
+const SORTS: [Sort; 4] = [Sort::Updated, Sort::Added, Sort::Title, Sort::Rating];
+
+/// A lista que o menu mostra no lugar da raiz.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Axis {
+    Status,
+    MediaType,
+}
+
+impl Library {
+    pub fn header(
+        &self,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let palette = cx.palette();
+        let count = self.total.map(|total| match &self.shelf.read(cx).entries {
+            Some(entries) if self.filters.any() => copy::count_filtered(entries.len(), total),
+            _ => copy::count(total),
+        });
+        div()
+            .flex_none()
+            .px(px(PADDING))
+            .border_b_1()
+            .border_color(palette.line)
+            .child(
+                top(nav::LIBRARY, count, &self.search, copy::SEARCH, cx)
+                    .child(self.menu(cx))
+                    .child(
+                        Button::new("add-entry")
+                            .primary()
+                            .flex_none()
+                            .accessibility_label(copy::ADD)
+                            .icon(Icon::empty().path("icons/plus.svg"))
+                            .when(width >= LABELS_MAIN, |this| this.label(copy::ADD))
+                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                    ),
+            )
+            .child(self.chips(width, window, cx))
+    }
+
+    /// Filtro ligado nunca some da fileira, caiba o resto ou não.
+    fn chips(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = cx.palette();
+        let offered = self.offered(cx);
+        let measure = |text: &str| {
+            let run = window.text_style().to_run(text.len());
+            let line =
+                window
+                    .text_system()
+                    .shape_line(text.to_owned().into(), CHIP_TEXT, &[run], None);
+            f32::from(line.width()) + CHIP_FRAME
+        };
+        let status = self.filters.status.map(entry::status);
+        let taken = measure(copy::ALL)
+            + GAP
+            + status.map_or(0., |label| measure(label) + CHIP_ICON + 1. + GAP * 2.);
+        let widths = offered
+            .iter()
+            .map(|info| measure(&info.resolved.plural) + CHIP_ICON);
+        let fit = chips_fit(widths, GAP, width - taken);
+
+        let all = self.filters.media_type.is_none();
+        let types = offered
+            .into_iter()
+            .filter(|info| fit || self.filters.media_type.as_ref() == Some(&info.slug))
+            .map(|info| {
+                let on = self.filters.media_type.as_ref() == Some(&info.slug);
+                let id = SharedString::from(format!("chip-{}", info.slug));
+                let glyph = icon(type_icon(Some(&info)), 14., chip_tint(on, cx));
+                filter_chip(id, info.resolved.plural, on, cx)
+                    .flex_row_reverse()
+                    .child(glyph)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.filter(cx, |filters| filters.media_type = Some(info.slug.clone()));
+                    }))
+            })
+            .collect::<Vec<_>>();
+        div()
+            .h(px(56.))
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .when_some(status, |this, label| {
+                this.child(
+                    filter_chip("chip-status", label, true, cx)
+                        .aria_label(copy::CLEAR_STATUS)
+                        .child(icon("icons/x.svg", 14., palette.surface))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.filter(cx, |filters| filters.status = None);
+                        })),
+                )
+                .child(div().h_6().w(px(1.)).flex_none().bg(palette.line))
+            })
+            .child(
+                filter_chip("chip-all", copy::ALL, all, cx).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.filter(cx, |filters| filters.media_type = None);
+                    },
+                )),
+            )
+            .children(types)
+    }
+
+    fn menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (library, content) = (cx.entity(), cx.entity());
+        let trigger = sort_and_view("library-menu", copy::sort(self.sort), self.view, cx);
+        Popover::new("library-menu-content")
+            .anchor(Anchor::TopRight)
+            .trigger(trigger)
+            .w(px(256.))
+            .p_2()
+            .on_open_change(move |_, _, cx| {
+                library.update(cx, |this, cx| {
+                    this.axis = None;
+                    cx.notify();
+                });
+            })
+            .content(move |_, _, cx| {
+                let menu = Menu {
+                    library: content.clone(),
+                    popover: cx.entity(),
+                };
+                match content.read(cx).axis {
+                    None => menu.root(cx).into_any_element(),
+                    Some(Axis::Status) => menu.statuses(cx).into_any_element(),
+                    Some(Axis::MediaType) => menu.media_types(cx).into_any_element(),
+                }
+            })
+    }
+}
+
+pub fn filter_chip(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Pressable {
+    chip(id, label, on, true, cx)
+        .h_9()
+        .px_3()
+        .text_size(CHIP_TEXT)
+}
+
+/// O conteúdo do menu, que é desenhado fora da tela a que pertence.
+struct Menu {
+    library: Entity<Library>,
+    popover: Entity<PopoverState>,
+}
+
+impl Menu {
+    /// Escolher fecha o menu.
+    fn choose(
+        &self,
+        apply: impl Fn(&mut Library, &mut Context<Library>) + 'static,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        choose(&self.library, &self.popover, apply)
+    }
+
+    fn show(&self, axis: Option<Axis>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let library = self.library.clone();
+        move |_, _, cx| {
+            library.update(cx, |this, cx| {
+                this.axis = axis;
+                cx.notify();
+            });
+        }
+    }
+
+    fn root(&self, cx: &App) -> impl IntoElement {
+        let library = self.library.read(cx);
+        let (sort, view) = (library.sort, library.view);
+        let status = library
+            .filters
+            .status
+            .map_or(copy::ANY_STATUS, entry::status);
+        let media_type = match &library.filters.media_type {
+            None => copy::ANY_TYPE.to_owned(),
+            Some(slug) => library
+                .shelf
+                .read(cx)
+                .vocabulary
+                .info(slug)
+                .map_or_else(|| slug.clone(), |info| info.resolved.plural.clone()),
+        };
+        div()
+            .child(
+                menu_axis("axis-status", copy::STATUS, status, cx)
+                    .on_click(self.show(Some(Axis::Status))),
+            )
+            .child(
+                menu_axis("axis-type", copy::MEDIA_TYPE, media_type, cx)
+                    .on_click(self.show(Some(Axis::MediaType))),
+            )
+            .child(menu_separator(cx))
+            .child(menu_section(copy::SORT_BY, cx))
+            .children(SORTS.map(|value| {
+                let label = copy::sort(value);
+                menu_row(label, label, value == sort, cx)
+                    .on_click(self.choose(move |this, cx| this.set_sort(value, cx)))
+            }))
+            .child(menu_separator(cx))
+            .child(menu_section(copy::VIEW_AS, cx))
+            .child(view_modes(
+                &ViewMode::ALL,
+                view,
+                |value| self.choose(move |this, cx| this.set_view(value, cx)),
+                cx,
+            ))
+    }
+
+    fn list(&self, title: &'static str, cx: &App) -> Div {
+        div()
+            .child(menu_back(cx).on_click(self.show(None)))
+            .child(menu_section(title, cx))
+    }
+
+    fn statuses(&self, cx: &App) -> impl IntoElement {
+        let current = self.library.read(cx).filters.status;
+        let options = [None].into_iter().chain(STATUSES.map(Some));
+        self.list(copy::STATUS, cx).children(options.map(|value| {
+            let label = value.map_or(copy::ANY_STATUS, entry::status);
+            menu_row(label, label, value == current, cx).on_click(self.choose(move |this, cx| {
+                this.filter(cx, |filters| filters.status = value);
+            }))
+        }))
+    }
+
+    fn media_types(&self, cx: &App) -> impl IntoElement {
+        let library = self.library.read(cx);
+        let current = library.filters.media_type.as_ref();
+        let options = [(None, copy::ANY_TYPE.to_owned())].into_iter().chain(
+            library
+                .offered(cx)
+                .into_iter()
+                .map(|info| (Some(info.slug), info.resolved.plural)),
+        );
+        // Tipos não têm teto, e o menu tem.
+        div()
+            .id("media-types")
+            .max_h(px(400.))
+            .overflow_y_scroll()
+            .child(
+                self.list(copy::MEDIA_TYPE, cx)
+                    .children(options.map(|(value, label)| {
+                        let id = SharedString::from(format!(
+                            "type-{}",
+                            value.as_deref().unwrap_or("any")
+                        ));
+                        menu_row(id, label, value.as_ref() == current, cx).on_click(self.choose(
+                            move |this, cx| {
+                                this.filter(cx, |filters| filters.media_type = value.clone());
+                            },
+                        ))
+                    })),
+            )
+    }
+}

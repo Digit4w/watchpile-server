@@ -9,11 +9,10 @@ use anyhow::Result;
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use rusqlite::{Connection, Row};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::{
     App,
-    db::{Changes, contains, iso, owns},
+    db::{Changes, contains, iso, json, owns},
     error::Error,
     extract::{Body, Path, Query, Validate, filled, present, search_term},
     session::User,
@@ -28,17 +27,17 @@ pub fn router() -> Router<App> {
 }
 
 /// Uma pilha sem dizer de quem ela é, e sem os bytes da capa.
-#[derive(Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pile {
-    id: i64,
-    name: String,
-    description: Option<String>,
-    remove_when_completed: bool,
-    pinned_at: Option<String>,
-    created_at: String,
-    updated_at: String,
-    has_cover: bool,
+    pub id: i64,
+    pub name: String,
+    pub description: Option<String>,
+    pub remove_when_completed: bool,
+    pub pinned_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub has_cover: bool,
 }
 
 impl Pile {
@@ -67,13 +66,19 @@ impl Pile {
 }
 
 /// A pilha com o que o ladrilho desenha: quantas obras tem, e as quatro primeiras.
-#[derive(Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PileWithDetails {
+pub struct PileWithDetails {
     #[serde(flatten)]
-    pile: Pile,
-    entry_count: i64,
-    preview: Value,
+    pub pile: Pile,
+    pub entry_count: i64,
+    pub preview: Vec<Preview>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Preview {
+    pub id: i64,
+    pub title: String,
 }
 
 fn select(tail: &str) -> String {
@@ -95,7 +100,7 @@ fn with_details(row: &Row) -> rusqlite::Result<PileWithDetails> {
     Ok(PileWithDetails {
         pile: Pile::from_row(row)?,
         entry_count: row.get(8)?,
-        preview: row.get(9)?,
+        preview: json(row, 9)?,
     })
 }
 
@@ -120,9 +125,9 @@ fn require(connection: &Connection, id: i64, user_id: i64) -> Result<()> {
     }
 }
 
-#[derive(Deserialize, Default, Clone, Copy)]
+#[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Sort {
+pub enum Sort {
     #[default]
     Updated,
     Added,

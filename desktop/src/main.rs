@@ -5,15 +5,27 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod art;
 mod assets;
 mod backend;
 mod client;
 mod copy;
+mod home;
+mod installer;
+mod library;
 mod login;
+mod notifications;
+mod page_rows;
+mod piles;
+mod prefs;
+mod search;
+mod settings;
+mod setup;
 mod shell;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod widgets;
 
 use app::{Broken, Watchpile};
 use backend::Backend;
@@ -25,7 +37,8 @@ use gpui_kit::*;
 actions!(watchpile, [Quit]);
 
 fn main() {
-    let backend = Backend::start();
+    let (close, asked) = tokio::sync::mpsc::unbounded_channel();
+    let backend = Backend::start(installer::for_this_system(close));
     let client = match &backend {
         Ok(backend) => Ok(Client::new(&backend.origin(), &backend.data_dir)),
         Err(error) => Err(format!("{error:#}")),
@@ -45,6 +58,7 @@ fn main() {
         gpui_kit::init(cx);
         theme::init(cx);
         menus(cx);
+        installer::close_when_asked(asked, cx);
         cx.on_window_closed(|cx, _| {
             if cfg!(not(target_os = "macos")) && cx.windows().is_empty() {
                 cx.quit();

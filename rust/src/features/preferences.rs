@@ -31,8 +31,8 @@ pub fn router() -> Router<App> {
 
 /// O que está ESCONDIDO: tipo criado depois nasce visível para todo mundo.
 #[derive(Serialize, Deserialize)]
-struct Visibility {
-    hidden: Vec<String>,
+pub struct Visibility {
+    pub hidden: Vec<String>,
 }
 
 impl Validate for Visibility {
@@ -101,9 +101,10 @@ async fn set_media_types(
     Ok(Json(visibility))
 }
 
-#[derive(Serialize)]
-struct SearchSources {
-    sources: BTreeMap<String, String>,
+#[derive(Serialize, Deserialize)]
+pub struct SearchSources {
+    /// Tipo → provedor. Só o que a pessoa escolheu.
+    pub sources: BTreeMap<String, String>,
 }
 
 /// Escolha por um provedor que deixou de servir o tipo não conta.

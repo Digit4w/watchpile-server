@@ -3,8 +3,9 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, types::Assign};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use super::apply::Problem;
 use crate::db::{self, iso};
 
 /// Quantos problemas ficam guardados. A contagem não tem teto.
@@ -38,42 +39,47 @@ pub enum Mode {
     Overwrite,
 }
 
-impl ToSql for Mode {
-    fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
+impl Mode {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Skip => "skip",
             Self::Overwrite => "overwrite",
         }
-        .to_sql(to)
     }
 }
 
-#[derive(Serialize)]
+impl ToSql for Mode {
+    fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
+        self.as_str().to_sql(to)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
     pub id: i64,
     #[serde(skip)]
     pub user_id: i64,
-    kind: String,
-    source: Option<String>,
-    mode: String,
-    status: String,
+    pub kind: String,
+    pub source: Option<String>,
+    pub mode: String,
+    pub status: String,
     /// Nulo enquanto a fonte não respondeu.
-    total: Option<i64>,
-    processed: i64,
-    added: i64,
-    skipped: i64,
-    updated: i64,
+    pub total: Option<i64>,
+    pub processed: i64,
+    pub added: i64,
+    pub skipped: i64,
+    pub updated: i64,
     /// Parte de `added`: entraram sem um dos vínculos que poderiam ter.
-    unmatched: i64,
-    problem_count: i64,
-    problems: Value,
-    error_kind: Option<String>,
-    error_params: Option<Value>,
-    cancel_requested_at: Option<String>,
-    dismissed_at: Option<String>,
-    started_at: String,
-    finished_at: Option<String>,
+    pub unmatched: i64,
+    pub problem_count: i64,
+    pub problems: Vec<Problem>,
+    pub error_kind: Option<String>,
+    pub error_params: Option<Value>,
+    pub cancel_requested_at: Option<String>,
+    pub dismissed_at: Option<String>,
+    pub started_at: String,
+    pub finished_at: Option<String>,
 }
 
 impl Job {
@@ -118,9 +124,13 @@ impl Job {
         })
     }
 
+    pub fn is_running(&self) -> bool {
+        self.status == "running"
+    }
+
     /// Está rodando, ou caiu e a pessoa ainda não dispensou o aviso.
     pub fn needs_attention(&self) -> bool {
-        self.status == "running" || (self.status == "failed" && self.dismissed_at.is_none())
+        self.is_running() || (self.status == "failed" && self.dismissed_at.is_none())
     }
 }
 
@@ -214,12 +224,12 @@ pub struct Tally {
     pub skipped: i64,
     pub updated: i64,
     pub unmatched: i64,
-    pub problems: Vec<Value>,
+    pub problems: Vec<Problem>,
 }
 
 /// Soma o lote, e devolve se já pediram para parar.
 pub fn add(connection: &Connection, id: i64, mut tally: Tally) -> rusqlite::Result<bool> {
-    let mut problems: Vec<Value> = connection.query_row(
+    let mut problems: Vec<Problem> = connection.query_row(
         "SELECT problems FROM import_jobs WHERE id = ?1",
         [id],
         |row| db::json(row, 0),
@@ -240,7 +250,7 @@ pub fn add(connection: &Connection, id: i64, mut tally: Tally) -> rusqlite::Resu
             tally.updated,
             tally.unmatched,
             count,
-            Value::Array(problems).to_string(),
+            json!(problems).to_string(),
         ),
         |row| row.get(0),
     )

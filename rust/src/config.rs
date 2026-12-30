@@ -8,12 +8,15 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 
-use crate::log::Level;
+use crate::{features::updates::installer::Installer, log::Level};
 
 #[derive(Debug, Clone)]
 pub struct Config {
     /// `0` pede uma porta livre ao sistema.
     pub port: u16,
+    /// A porta que se tenta antes, quando outros aparelhos alcançam o servidor: eles
+    /// guardam o endereço. Ocupada, vale a de cima. Só quem embute o servidor a pede.
+    pub open_port: Option<u16>,
     pub log_level: Level,
     pub db_path: PathBuf,
     /// Endereço imposto pelo ambiente. Vence o que o admin gravou na tela.
@@ -26,12 +29,20 @@ pub struct Config {
     pub art_cache: bool,
     pub art_dir: PathBuf,
     pub art_max_bytes: u64,
-    /// `dono/repositório` no GitHub, onde sai versão nova.
-    pub update_repo: String,
+    /// Onde saem as versões novas: a lista de releases do repositório, no GitHub.
+    pub update_feed: String,
+    /// O instalador de uma versão nova espera aqui.
+    pub update_dir: PathBuf,
+    /// Como se troca esta instalação pela versão nova. Só quem embute o servidor sabe,
+    /// e sem isto a tela manda atualizar por fora.
+    pub installer: Option<Installer>,
     pub log_dir: PathBuf,
     pub log_max_bytes: u64,
     pub log_files: usize,
 }
+
+/// A porta em que se espera achar o Watchpile.
+pub const DEFAULT_PORT: u16 = 3210;
 
 impl Config {
     pub fn from_env() -> Result<Self> {
@@ -66,7 +77,8 @@ impl Config {
         }
 
         Ok(Self {
-            port: parse(var, "PORT", 3210)?,
+            port: parse(var, "PORT", DEFAULT_PORT)?,
+            open_port: None,
             log_level: parse(var, "LOG_LEVEL", Level::Info)?,
             host: var("WATCHPILE_HOST").map(|host| host.trim().to_owned()),
             host_control: choice(var, "WATCHPILE_HOST_CONTROL", "off", "ui", false)?,
@@ -78,7 +90,9 @@ impl Config {
             art_dir: var("WATCHPILE_ART_CACHE_PATH")
                 .map_or_else(|| beside_database(&db_path, "art"), PathBuf::from),
             art_max_bytes: art_max_mb.saturating_mul(1024 * 1024),
-            update_repo,
+            update_feed: format!("https://api.github.com/repos/{update_repo}/releases?per_page=10"),
+            update_dir: beside_database(&db_path, "updates"),
+            installer: None,
             log_dir: var("WATCHPILE_LOG_PATH")
                 .map_or_else(|| beside_database(&db_path, "logs"), PathBuf::from),
             log_max_bytes: (log_max_mb * 1024.0 * 1024.0).round() as u64,

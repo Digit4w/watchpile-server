@@ -15,7 +15,7 @@ use axum::{
 use indexmap::IndexMap;
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::{
     App,
@@ -24,6 +24,8 @@ use crate::{
     extract::{Body, Path, Query, Validate, check_locale, filled, present},
     session::{Admin, User},
 };
+
+pub use icons::ICONS;
 
 pub fn router() -> Router<App> {
     Router::new()
@@ -35,31 +37,31 @@ pub fn router() -> Router<App> {
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct LocalizedName {
-    name: String,
-    plural: String,
-    progress_unit: Option<String>,
+pub struct LocalizedName {
+    pub name: String,
+    pub plural: String,
+    pub progress_unit: Option<String>,
 }
 
 /// O nome em cada idioma. A ordem importa: na falta de um idioma melhor, vale o
 /// primeiro.
-type Names = IndexMap<String, LocalizedName>;
+pub type Names = IndexMap<String, LocalizedName>;
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct MediaType {
-    slug: String,
-    icon: String,
-    counts_progress: bool,
-    tracks_time: bool,
+pub struct MediaType {
+    pub slug: String,
+    pub icon: String,
+    pub counts_progress: bool,
+    pub tracks_time: bool,
     /// Quem pode responder a busca deste tipo.
-    providers: Vec<String>,
+    pub providers: Vec<String>,
     /// Quem responde. Nulo quando há mais de um e ninguém escolheu.
-    effective_provider: Option<String>,
-    entry_count: i64,
+    pub effective_provider: Option<String>,
+    pub entry_count: i64,
     #[serde(flatten)]
-    resolved: LocalizedName,
-    names: Names,
+    pub resolved: LocalizedName,
+    pub names: Names,
 }
 
 const COLUMNS: &str = "
@@ -187,15 +189,28 @@ async fn list(
     Ok(Json(types))
 }
 
-/// Os tipos que o produto embarca, e quais deles já estão aqui.
-async fn templates(_: Admin, State(app): State<App>) -> Result<Json<Vec<Value>>, Error> {
+/// Um tipo que o produto embarca.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Template {
+    pub slug: String,
+    pub icon: String,
+    pub counts_progress: bool,
+    pub tracks_time: bool,
+    pub names: Names,
+    /// Já está nesta instalação.
+    #[serde(default)]
+    pub installed: bool,
+}
+
+async fn templates(_: Admin, State(app): State<App>) -> Result<Json<Vec<Template>>, Error> {
     let templates = app
         .db
         .run(|connection| {
-            let mut templates: Vec<Value> = serde_json::from_str(include_str!("templates.json"))?;
+            let mut templates: Vec<Template> =
+                serde_json::from_str(include_str!("templates.json"))?;
             for template in &mut templates {
-                let slug = template["slug"].as_str().unwrap_or_default();
-                template["installed"] = exists(connection, slug)?.into();
+                template.installed = exists(connection, &template.slug)?;
             }
             Ok(templates)
         })

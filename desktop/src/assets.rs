@@ -2,10 +2,30 @@
 use gpui_kit::*;
 use std::borrow::Cow;
 
-const OURS: [(&str, &[u8]); 3] = [
-    ("brand.svg", include_bytes!("../icons/brand.svg")),
-    ("library.svg", include_bytes!("../icons/library.svg")),
-    ("log-out.svg", include_bytes!("../icons/log-out.svg")),
+macro_rules! ours {
+    ($($name:literal),* $(,)?) => {
+        &[$((concat!($name, ".svg"), include_bytes!(concat!("../icons/", $name, ".svg")))),*]
+    };
+}
+
+const OURS: &[(&str, &[u8])] = ours![
+    "anilist",
+    "brand",
+    "home",
+    "library",
+    "log-out",
+    "pile",
+    "pile-add",
+    "pile-remove",
+    "rating",
+    "reorder",
+    "resize-left",
+    "resize-right",
+    "settings",
+    "view-compact-grid",
+    "view-compact-list",
+    "view-grid",
+    "view-list",
 ];
 
 pub struct Assets;
@@ -23,7 +43,7 @@ impl AssetSource for Assets {
     }
 }
 
-pub fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
+pub fn icon(path: impl Into<SharedString>, size: f32, color: Hsla) -> Svg {
     svg()
         .path(path)
         .size(px(size))
