@@ -337,6 +337,17 @@ impl Client {
         read(self.send(request, json!({ "enabled": enabled }))?)
     }
 
+    /// Começa a baixar o instalador da versão nova.
+    pub fn download_update(&self) -> Result<Updates> {
+        read(self.post("/api/updates/download", ())?)
+    }
+
+    /// Aplica o instalador que acabou de baixar. O app fecha logo depois.
+    pub fn install_update(&self) -> Result<()> {
+        self.post("/api/updates/install", ())?;
+        Ok(())
+    }
+
     pub fn storage(&self) -> Result<Storage> {
         self.get("/api/storage")
     }

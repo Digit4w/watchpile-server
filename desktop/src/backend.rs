@@ -4,6 +4,7 @@ use anyhow::{Context as _, Result};
 use std::path::{Path, PathBuf};
 use tokio::runtime::Runtime;
 use watchpile_server::Server;
+use watchpile_server::api::Installer;
 use watchpile_server::config::{Config, DEFAULT_PORT};
 
 pub struct Backend {
@@ -15,11 +16,30 @@ pub struct Backend {
 
 impl Backend {
     /// Sobe com os dados na pasta do app, ou onde o ambiente mandar.
-    pub fn start() -> Result<Self> {
-        Self::start_with(|name| std::env::var(name).ok())
+    pub fn start(installer: Option<Installer>) -> Result<Self> {
+        Self::start_configured(
+            |name| std::env::var(name).ok(),
+            |config| {
+                config.installer = installer;
+                #[cfg(feature = "driver")]
+                if let Ok(feed) = std::env::var("WATCHPILE_DRIVER_UPDATE_FEED")
+                    && !feed.trim().is_empty()
+                {
+                    config.update_feed = feed;
+                }
+            },
+        )
     }
 
+    #[cfg(test)]
     pub fn start_with(var: impl Fn(&str) -> Option<String>) -> Result<Self> {
+        Self::start_configured(var, |_| {})
+    }
+
+    pub fn start_configured(
+        var: impl Fn(&str) -> Option<String>,
+        configure: impl FnOnce(&mut Config),
+    ) -> Result<Self> {
         let default_db = data_dir().map(|dir| dir.join("watchpile.db"));
         let client_dist = client_dist();
         let mut config = Config::from_vars(|name| {
@@ -36,6 +56,7 @@ impl Backend {
         config.open_port = var("PORT")
             .is_none_or(|port| port.trim().is_empty())
             .then_some(DEFAULT_PORT);
+        configure(&mut config);
         let data_dir = config
             .db_path
             .parent()

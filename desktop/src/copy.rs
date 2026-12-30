@@ -1391,14 +1391,25 @@ pub mod settings {
     }
 
     pub mod updates {
+        use super::size;
+        use watchpile_server::api::DownloadFailure;
+
         pub const BODY: &str = "Whether this app looks for a newer version, and how to get it.";
         pub const INSTALLED: &str = "INSTALLED";
         pub const CHECK_NOW: &str = "Check now";
         pub const CHECKING: &str = "Checking…";
         pub const NOT_CHECKED: &str = "Couldn't check for updates. Try again.";
         pub const BY_HAND: &str =
-            "This app doesn't update itself yet. Download the new version from its release page.";
+            "This install cannot update itself. Download the new version from its release page.";
         pub const RELEASE: &str = "Open release page";
+        pub const NOTES: &str = "Release notes";
+        pub const DOWNLOAD: &str = "Download";
+        pub const DOWNLOADING: &str = "Downloading…";
+        pub const INSTALL: &str = "Install";
+        pub const INSTALLING: &str = "Installing…";
+        pub const RETRY: &str = "Try again";
+        pub const NOT_DOWNLOADED: &str = "Couldn't start the download. Try again.";
+        pub const NOT_INSTALLED: &str = "Couldn't start the installer. Try again.";
         pub const DAILY: &str = "Check for updates";
         pub const DAILY_BODY: &str = "Once a day this app asks GitHub for the latest release. Your library and your version are never sent.";
         pub const NOT_SAVED: &str = "That didn't save. Try again.";
@@ -1414,6 +1425,24 @@ pub mod settings {
 
         pub fn checked(when: &str) -> String {
             format!("Last checked {when}.")
+        }
+
+        pub fn progress(received: u64, total: u64) -> String {
+            format!("{} of {}", size(received), size(total))
+        }
+
+        pub fn progress_unknown(received: u64) -> String {
+            format!("{} downloaded", size(received))
+        }
+
+        pub fn failed(reason: Option<DownloadFailure>) -> &'static str {
+            match reason {
+                Some(DownloadFailure::NoAsset) => {
+                    "This release has no installer for this platform. Download it from the release page."
+                }
+                Some(DownloadFailure::NoRelease) => "Could not find a newer release to download.",
+                Some(DownloadFailure::Failed) | None => "The download did not finish. Try again.",
+            }
         }
     }
 

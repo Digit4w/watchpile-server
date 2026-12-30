@@ -1,25 +1,34 @@
-//! Se saiu versão nova. Baixar e trocar o app por ela ainda se faz por fora.
+//! Se saiu versão nova, e baixar e trocar este app por ela.
 use super::{
     Event, Panel, Section, divided, fact, header, row, signed_out, status, toggle, unreadable,
 };
-use crate::client::{Client, Result};
+use crate::client::{Client, Result, is_web};
 use crate::copy::settings::updates as copy;
 use crate::copy::since;
 use crate::theme::ActivePalette as _;
 use crate::widgets::field_error;
+use gpui_kit::base::{Progress, ProgressIndicator, ProgressTrack};
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
-use watchpile_server::api;
+use std::time::Duration;
+use watchpile_server::api::{self, Download, DownloadState};
+
+/// De quanto em quanto tempo se pergunta quanto do instalador já veio.
+const EVERY: Duration = Duration::from_millis(700);
 
 pub struct Updates {
     client: Client,
     known: Option<api::Updates>,
     checking: bool,
+    starting: bool,
+    installing: bool,
     /// O que se acabou de escolher, enquanto o servidor não respondeu.
     wanted: Option<bool>,
     /// Uma escrita espera a anterior: a última escolha é a que fica.
     saving: Task<()>,
+    /// Largar a tarefa para de acompanhar o download.
+    watching: Task<()>,
     failed: Option<&'static str>,
     broken: bool,
 }
@@ -35,14 +44,86 @@ fn verdict(known: &api::Updates) -> String {
     }
 }
 
+/// A barra e o quanto já veio. Sem tamanho conhecido a barra não inventa porcentagem.
+fn download_progress(download: &Download, cx: &App) -> Div {
+    let palette = cx.palette();
+    let received = download.received.unwrap_or(0);
+    let total = download.total.filter(|&total| total > 0);
+    let (bar, text) = match total {
+        Some(total) => {
+            let pct = ((received as f64 / total as f64) * 100.).clamp(0., 100.) as f32;
+            let bar = Progress::new("download-bar")
+                .accessibility_label(copy::DOWNLOADING)
+                .value(pct)
+                .child(
+                    ProgressTrack::new()
+                        .h(px(6.))
+                        .w_full()
+                        .max_w(px(360.))
+                        .rounded_full()
+                        .bg(palette.raised)
+                        .overflow_hidden()
+                        .child(
+                            ProgressIndicator::new()
+                                .h_full()
+                                .w(relative(pct / 100.))
+                                .bg(palette.ink),
+                        ),
+                );
+            (bar, copy::progress(received, total))
+        }
+        None => {
+            let bar = Progress::new("download-bar")
+                .accessibility_label(copy::DOWNLOADING)
+                .indeterminate(true)
+                .child(
+                    ProgressTrack::new()
+                        .h(px(6.))
+                        .w_full()
+                        .max_w(px(360.))
+                        .rounded_full()
+                        .bg(palette.raised)
+                        .overflow_hidden()
+                        .child(
+                            ProgressIndicator::new()
+                                .h_full()
+                                .w_full()
+                                .bg(palette.ink.opacity(0.45)),
+                        ),
+                );
+            (bar, copy::progress_unknown(received))
+        }
+    };
+    div()
+        .mt_3()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(bar)
+        .child(status("download-progress", text, cx))
+}
+
+fn release_button(url: Option<&str>, label: &'static str) -> Option<Button> {
+    let url = url.filter(|url| is_web(url))?.to_owned();
+    Some(
+        Button::new("release")
+            .outline()
+            .label(label)
+            .on_click(move |_, _, cx| cx.open_url(&url)),
+    )
+}
+
 impl Updates {
     pub fn new(client: Client) -> Self {
         Self {
             client,
             known: None,
             checking: false,
+            starting: false,
+            installing: false,
             wanted: None,
             saving: Task::ready(()),
+            watching: Task::ready(()),
             failed: None,
             broken: false,
         }
@@ -58,6 +139,7 @@ impl Updates {
         match answer {
             Ok(known) => {
                 self.known = Some(known);
+                self.watch(cx);
                 cx.emit(Event::Checked);
             }
             Err(failure) => {
@@ -66,6 +148,42 @@ impl Updates {
             }
         }
         cx.notify();
+    }
+
+    /// Acompanha o download enquanto o servidor ainda baixa.
+    fn watch(&mut self, cx: &mut Context<Self>) {
+        let downloading = self
+            .known
+            .as_ref()
+            .is_some_and(|known| known.download.state == DownloadState::Downloading);
+        if !downloading {
+            self.watching = Task::ready(());
+            return;
+        }
+        let client = self.client.clone();
+        self.watching = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(EVERY).await;
+                let client = client.clone();
+                let asking = cx.background_spawn(async move { client.updates() });
+                let answer = asking.await;
+                let more = this.update(cx, |this, cx| match answer {
+                    Ok(known) => {
+                        let more = known.download.state == DownloadState::Downloading;
+                        this.known = Some(known);
+                        cx.notify();
+                        more
+                    }
+                    Err(failure) => {
+                        signed_out(&failure, cx);
+                        false
+                    }
+                });
+                if !more.unwrap_or_default() {
+                    return;
+                }
+            }
+        });
     }
 
     fn check(&mut self, cx: &mut Context<Self>) {
@@ -79,6 +197,60 @@ impl Updates {
                 this.settle(answer, copy::NOT_CHECKED, cx);
             })
             .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn download(&mut self, cx: &mut Context<Self>) {
+        if self.starting {
+            return;
+        }
+        (self.starting, self.failed) = (true, None);
+        let client = self.client.clone();
+        let asking = cx.background_spawn(async move { client.download_update() });
+        cx.spawn(async move |this, cx| {
+            let answer = asking.await;
+            this.update(cx, |this, cx| {
+                this.starting = false;
+                this.settle(answer, copy::NOT_DOWNLOADED, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn install(&mut self, cx: &mut Context<Self>) {
+        if self.installing {
+            return;
+        }
+        (self.installing, self.failed) = (true, None);
+        let client = self.client.clone();
+        let applying = cx.background_spawn(async move { client.install_update() });
+        cx.spawn(async move |this, cx| {
+            let answer = applying.await;
+            if let Err(failure) = answer {
+                let refreshed = this
+                    .read_with(cx, |this, _| this.client.clone())
+                    .ok()
+                    .map(|client| cx.background_spawn(async move { client.updates() }));
+                let latest = match refreshed {
+                    Some(task) => task.await.ok(),
+                    None => None,
+                };
+                this.update(cx, |this, cx| {
+                    this.installing = false;
+                    this.failed = Some(copy::NOT_INSTALLED);
+                    if let Some(known) = latest {
+                        this.known = Some(known);
+                        this.watch(cx);
+                    }
+                    signed_out(&failure, cx);
+                    cx.notify();
+                })
+                .ok();
+            }
         })
         .detach();
         cx.notify();
@@ -103,6 +275,105 @@ impl Updates {
         cx.notify();
     }
 
+    fn update_actions(&self, known: &api::Updates, cx: &mut Context<Self>) -> Div {
+        let palette = cx.palette();
+        let url = known.latest_url.as_deref();
+        if !known.can_install {
+            return div()
+                .mt_3()
+                .text_color(palette.muted)
+                .child(copy::BY_HAND)
+                .children(
+                    release_button(url, copy::RELEASE)
+                        .map(|button| div().mt_3().flex().child(button)),
+                );
+        }
+        let hint = known
+            .install_hint
+            .as_deref()
+            .filter(|hint| !hint.is_empty())
+            .map(|hint| status("install-hint", hint.to_owned(), cx));
+        match known.download.state {
+            DownloadState::Idle => div()
+                .mt_3()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("download-update")
+                                .primary()
+                                .label(if self.starting {
+                                    copy::DOWNLOADING
+                                } else {
+                                    copy::DOWNLOAD
+                                })
+                                .disabled(self.starting)
+                                .on_click(cx.listener(|this, _, _, cx| this.download(cx))),
+                        )
+                        .children(release_button(url, copy::NOTES)),
+                )
+                .children(hint),
+            DownloadState::Downloading => div()
+                .child(download_progress(&known.download, cx))
+                .children(
+                    release_button(url, copy::NOTES)
+                        .map(|button| div().mt_3().flex().child(button)),
+                ),
+            DownloadState::Ready => div()
+                .mt_3()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("install-update")
+                                .primary()
+                                .label(if self.installing {
+                                    copy::INSTALLING
+                                } else {
+                                    copy::INSTALL
+                                })
+                                .disabled(self.installing)
+                                .on_click(cx.listener(|this, _, _, cx| this.install(cx))),
+                        )
+                        .children(release_button(url, copy::NOTES)),
+                )
+                .children(hint),
+            DownloadState::Failed => div()
+                .mt_3()
+                .child(field_error(
+                    "download-error",
+                    copy::failed(known.download.reason),
+                    cx,
+                ))
+                .child(
+                    div()
+                        .mt_3()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("download-update")
+                                .outline()
+                                .label(if self.starting {
+                                    copy::DOWNLOADING
+                                } else {
+                                    copy::RETRY
+                                })
+                                .disabled(self.starting)
+                                .on_click(cx.listener(|this, _, _, cx| this.download(cx))),
+                        )
+                        .children(release_button(url, copy::RELEASE)),
+                ),
+        }
+    }
+
     fn newest(&self, known: &api::Updates, cx: &mut Context<Self>) -> Div {
         let palette = cx.palette();
         let news = known.enabled && known.update_available;
@@ -119,20 +390,7 @@ impl Updates {
                     .test_support(),
             )
             .children(when.map(|when| status("checked", copy::checked(&when), cx)))
-            .children(news.then(|| {
-                div()
-                    .mt_3()
-                    .text_color(palette.muted)
-                    .child(copy::BY_HAND)
-                    .children(known.latest_url.clone().map(|url| {
-                        div().mt_3().flex().child(
-                            Button::new("release")
-                                .outline()
-                                .label(copy::RELEASE)
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
-                        )
-                    }))
-            }));
+            .children(news.then(|| self.update_actions(known, cx)));
         let label = if self.checking {
             copy::CHECKING
         } else {
@@ -158,7 +416,10 @@ impl Panel for Updates {
             let answer = asking.await;
             this.update(cx, |this, cx| {
                 match answer {
-                    Ok(known) => this.known = Some(known),
+                    Ok(known) => {
+                        this.known = Some(known);
+                        this.watch(cx);
+                    }
                     Err(failure) => {
                         this.broken = true;
                         signed_out(&failure, cx);
@@ -211,7 +472,10 @@ mod tests {
             let known: api::Updates = serde_json::from_value(json!({
                 "current": "0.3.0", "enabled": enabled, "latest": latest,
                 "latestUrl": null, "checkedAt": checked, "updateAvailable": news,
-                "canInstall": false, "installHint": null, "download": {},
+                "canInstall": false, "installHint": null, "download": {
+                    "state": "idle", "version": null, "received": null,
+                    "total": null, "reason": null
+                },
             }))
             .unwrap();
             verdict(&known)

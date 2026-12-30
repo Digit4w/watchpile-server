@@ -1,15 +1,20 @@
 //! Se saiu versão nova. As regras e os porquês estão em `src/features/updates/` do
 //! servidor Node.
 //!
-//! Baixar e aplicar é de quem hospeda o servidor, e um container não troca a si
-//! mesmo. O desktop em Rust é quem vai trazer essa parte.
+//! Baixar e instalar só existe onde quem embute o servidor diz como se instala, que é
+//! no desktop. Um container não troca a si mesmo.
+
+mod asset;
+pub mod download;
+pub mod installer;
 
 use std::{cmp::Reverse, time::Duration};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::{
     Json, Router,
     extract::State,
+    http::StatusCode,
     routing::{get, post},
 };
 use reqwest::{
@@ -21,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 
+use self::{asset::Asset, download::Download};
 use super::providers::outbound::{body_text, chain};
 use crate::{
     App, VERSION,
@@ -50,9 +56,9 @@ pub struct Updates {
     pub latest_url: Option<String>,
     pub checked_at: Option<String>,
     pub update_available: bool,
-    can_install: bool,
-    install_hint: Option<String>,
-    download: Value,
+    pub can_install: bool,
+    pub install_hint: Option<String>,
+    pub download: Download,
 }
 
 impl Updates {
@@ -75,10 +81,7 @@ impl Updates {
                     checked_at: row.get(3)?,
                     can_install: false,
                     install_hint: None,
-                    download: json!({
-                        "state": "idle", "version": null, "received": null,
-                        "total": null, "reason": null,
-                    }),
+                    download: Download::default(),
                 })
             },
         )
@@ -94,11 +97,17 @@ impl Updates {
 }
 
 async fn read(app: &App) -> Result<Json<Updates>, Error> {
-    let updates = app
+    let known = app
         .db
         .run(|connection| Ok(Updates::read(connection)?))
         .await?;
-    Ok(Json(updates))
+    let installer = app.config.installer.as_ref();
+    Ok(Json(Updates {
+        can_install: installer.is_some(),
+        install_hint: installer.map(|installer| installer.hint.into()),
+        download: app.downloading.shown(),
+        ..known
+    }))
 }
 
 async fn state(_: Admin, State(app): State<App>) -> Result<Json<Updates>, Error> {
@@ -145,12 +154,29 @@ async fn check_now(_: Admin, State(app): State<App>) -> Result<Json<Updates>, Er
     read(&app).await
 }
 
-async fn download(_: Admin) -> Error {
-    Error::conflict("This install cannot apply an update")
+async fn download(_: Admin, State(app): State<App>) -> Result<(StatusCode, Json<Updates>), Error> {
+    if app.config.installer.is_none() {
+        return Err(Error::conflict("This install cannot apply an update"));
+    }
+    if !read(&app).await?.update_available {
+        return Err(Error::conflict("There is nothing newer to download"));
+    }
+    download::start(&app);
+    Ok((StatusCode::ACCEPTED, read(&app).await?))
 }
 
-async fn install(_: Admin) -> Error {
-    Error::conflict("There is no downloaded update to apply")
+/// O programa fecha logo depois de responder, quando o instalador pede.
+async fn install(_: Admin, State(app): State<App>) -> Result<(StatusCode, Json<Value>), Error> {
+    let ready = app.downloading.file();
+    let Some((installer, file)) = app.config.installer.clone().zip(ready) else {
+        return Err(Error::conflict("There is no downloaded update to apply"));
+    };
+    tokio::task::spawn_blocking(move || installer.apply(&file))
+        .await
+        .map_err(anyhow::Error::from)?
+        .context("the update did not install")?;
+    let body = json!({ "message": "Applying" });
+    Ok((StatusCode::ACCEPTED, Json(body)))
 }
 
 /// Pergunta de novo se a última vez faz mais de um dia, sem ninguém esperar pela
@@ -215,22 +241,32 @@ struct Release {
     html_url: String,
     #[serde(default)]
     draft: Value,
+    #[serde(default)]
+    assets: Value,
+}
+
+impl Release {
+    fn assets(&self) -> Vec<Asset> {
+        let listed = self.assets.as_array().into_iter().flatten();
+        listed
+            .filter_map(|asset| Asset::deserialize(asset).ok())
+            .collect()
+    }
+}
+
+/// Sem a versão: a tela promete que isto não conta nada da instalação.
+fn anonymous() -> HeaderMap {
+    HeaderMap::from_iter([(USER_AGENT, HeaderValue::from_static("Watchpile"))])
 }
 
 /// `/releases` e não `/releases/latest`, que esconde os pré-lançamentos.
 async fn releases(app: &App) -> Result<Option<Vec<Release>>> {
-    let url = Url::parse(&format!(
-        "https://api.github.com/repos/{}/releases?per_page=10",
-        app.config.update_repo
-    ))?;
-    let headers = HeaderMap::from_iter([
-        (
-            ACCEPT,
-            HeaderValue::from_static("application/vnd.github+json"),
-        ),
-        // Sem a versão: a tela promete que isto não conta nada da instalação.
-        (USER_AGENT, HeaderValue::from_static("Watchpile")),
-    ]);
+    let url = Url::parse(&app.config.update_feed)?;
+    let mut headers = anonymous();
+    headers.insert(
+        ACCEPT,
+        HeaderValue::from_static("application/vnd.github+json"),
+    );
     let warn = |message: &str, fields: Value| app.log.write(Level::Warn, message, fields);
     let answer = async {
         let response = app
@@ -324,6 +360,7 @@ mod tests {
             tag_name: tag.into(),
             html_url: String::new(),
             draft: draft.into(),
+            assets: Value::Null,
         };
         let found = newest(vec![
             release("nightly", false),

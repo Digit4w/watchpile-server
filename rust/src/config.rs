@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 
-use crate::log::Level;
+use crate::{features::updates::installer::Installer, log::Level};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -29,8 +29,13 @@ pub struct Config {
     pub art_cache: bool,
     pub art_dir: PathBuf,
     pub art_max_bytes: u64,
-    /// `dono/repositório` no GitHub, onde sai versão nova.
-    pub update_repo: String,
+    /// Onde saem as versões novas: a lista de releases do repositório, no GitHub.
+    pub update_feed: String,
+    /// O instalador de uma versão nova espera aqui.
+    pub update_dir: PathBuf,
+    /// Como se troca esta instalação pela versão nova. Só quem embute o servidor sabe,
+    /// e sem isto a tela manda atualizar por fora.
+    pub installer: Option<Installer>,
     pub log_dir: PathBuf,
     pub log_max_bytes: u64,
     pub log_files: usize,
@@ -85,7 +90,9 @@ impl Config {
             art_dir: var("WATCHPILE_ART_CACHE_PATH")
                 .map_or_else(|| beside_database(&db_path, "art"), PathBuf::from),
             art_max_bytes: art_max_mb.saturating_mul(1024 * 1024),
-            update_repo,
+            update_feed: format!("https://api.github.com/repos/{update_repo}/releases?per_page=10"),
+            update_dir: beside_database(&db_path, "updates"),
+            installer: None,
             log_dir: var("WATCHPILE_LOG_PATH")
                 .map_or_else(|| beside_database(&db_path, "logs"), PathBuf::from),
             log_max_bytes: (log_max_mb * 1024.0 * 1024.0).round() as u64,
