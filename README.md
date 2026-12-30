@@ -11,7 +11,7 @@ the spirit of Yamtrack, Trakt and Suwayomi. One server, many clients: this
 repository exposes a documented HTTP API (`openapi.json`) and, by default, also
 serves the official web client.
 
-> **Current state: `v0.3.0`, a public test release.** There is a
+> **Current state: `v0.4.0`, a public test release.** There is a
 > published image and there are ready-made installers — the sections below lead
 > with those, and building from source stays documented right after.
 >
@@ -43,14 +43,14 @@ database container — SQLite is a file in the volume.
 
 ```bash
 docker run -d --name watchpile -p 3210:3210 -v ./data:/data \
-  ghcr.io/digit4w/watchpile:0.3.0
+  ghcr.io/digit4w/watchpile:0.4.0
 ```
 
 Or grab just the `compose.yaml` from this repository and swap `build: .` for
-`image: ghcr.io/digit4w/watchpile:0.3.0`. **You don't need to clone anything** —
+`image: ghcr.io/digit4w/watchpile:0.4.0`. **You don't need to clone anything** —
 the image already ships the web client inside.
 
-**Two tags, and the choice is about upgrading:** `:0.3.0` is what you pin in a
+**Two tags, and the choice is about upgrading:** `:0.4.0` is what you pin in a
 `compose.yaml` that must not change on its own; `:latest` follows along. While
 the project is in `0.x`, `:latest` may bring a breaking change — see the warning
 above.
@@ -102,9 +102,10 @@ that must not change on its own, and `:latest` if you want to follow along.
 
 ### Desktop (Windows, macOS, Linux)
 
-An Electron app — same API, same web client, packaged as a native application.
-No terminal, no Docker: the first admin is created by a wizard the first time
-you open it.
+A native Rust app (GPUI) with the server and the web client bundled in one
+program. No terminal, no Docker: the first admin is created by a wizard the
+first time you open it, and turning on remote access in `Settings → Network`
+serves the web client to your phone or other computers on the same network.
 
 Download it from the
 [Releases page](https://github.com/Digit4w/watchpile-server/releases) and
@@ -120,11 +121,11 @@ install it like any other app:
 SmartScreen warns that the publisher is unknown (*More info → Run anyway*); on
 macOS the app will not open on a double-click — **right-click → Open**, once.
 
-**Upgrading means running the new installer on top.** It recognises the existing
-installation and replaces it, and **your database survives**, because it does
-not live in the installation folder: it sits in `%APPDATA%\Watchpile` on Windows
-and in `~/Library/Application Support/Watchpile` on macOS. There are no
-automatic updates — you need to learn that a new version shipped.
+**Upgrading happens from `Settings → Updates`, or by running the new installer
+on top.** It replaces the previous installation (including older Electron
+installs on Windows) and **your database survives**, because it does not live in
+the installation folder: it sits in `%APPDATA%\Watchpile` on Windows and in
+`~/Library/Application Support/Watchpile` on macOS.
 
 > **Do not install an OLDER version on top of a newer one.** The installer
 > accepts it without complaining, and the app breaks afterwards: the migrations
@@ -134,23 +135,23 @@ automatic updates — you need to learn that a new version shipped.
 <summary><b>Running or packaging from source</b></summary>
 
 The two repositories have to sit side by side (`watchpile-server/` and
-`watchpile-client/` under the same parent folder):
+`watchpile-client/` under the same parent folder), and you need Rust and Bun:
 
 ```bash
 git clone https://github.com/Digit4w/watchpile-server.git
 git clone https://github.com/Digit4w/watchpile-client.git
-cd watchpile-server && bun install
+cd watchpile-client && bun install && cd ../watchpile-server
 ```
 
-- **Dev mode**, window reloads when server code changes: `bun run electron:dev`
-- **A real package**, the same artifact CI produces: `bun run electron:build` —
-  it builds the client, packages everything, and leaves the installer in
-  `builds/<mac|windows|linux>/<preview|stable>/`
+- **Dev mode** (stores data in `Watchpile Dev` so it does not touch your
+  library): `cargo run --manifest-path desktop/Cargo.toml`
+- **A real package**, the same artifact CI produces:
+  `cargo install cargo-packager --version 0.11.8 --locked` (once) and
+  `node desktop/package.mjs` — it builds the web client, compiles in release and
+  leaves the installer in `desktop/target/package/`
 
-It only builds for the operating system you run it on — `better-sqlite3` is a
-native module, and cross-compiling it is not reliable.
-`.github/workflows/build.yml` covers the three systems through a GitHub Actions
-matrix.
+It builds for the operating system you run it on. `.github/workflows/build.yml`
+covers all three systems through a GitHub Actions matrix.
 
 **A package you build yourself does not carry the embedded provider keys** —
 they enter from CI secrets, and without them the installation asks for your own

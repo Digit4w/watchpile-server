@@ -1,9 +1,9 @@
 name: build
 
 # Valida o build combinado (server + client num artefato só). Só push na main
-# publica: a Release do GitHub com os instaladores Electron (mac/windows/linux)
-# e a imagem no GHCR — dev fica só validando, porque recebe muito update
-# (server/CLAUDE.md, "Plano de distribuição").
+# publica: a Release do GitHub com os instaladores do desktop em Rust
+# (mac/windows/linux) e a imagem no GHCR — dev fica só validando, porque recebe
+# muito update (server/CLAUDE.md, "Plano de distribuição").
 #
 # ── O REGISTRO é o GHCR, e é decisão de FASE (08/09/2026) ────────────────────
 # O Docker Hub é o que o público de homelab espera achar num README, e continua
@@ -11,19 +11,11 @@ name: build
 # agora porque ele não pede credencial nova: `GITHUB_TOKEN` já existe no runner,
 # e a imagem nasce ao lado do repositório que a produz. Decisão do dono.
 #
-# ── O QUE RODA ONDE, E POR QUÊ (29/08/2026) ──────────────────────────────────
-# Antes disto, todo PR pra dev rodava a matriz inteira e subia ~384 MB de
-# instalador. Duas contas estouraram: o armazenamento de Actions do plano
-# gratuito (500 MB) — e quando ele estoura o job FALHA no upload, deixando o CI
-# vermelho por motivo nenhum — e os minutos, porque runner macOS conta 10x e
-# sozinho respondia por ~70% da fatura.
-#
-#   PR / dev   electron só no ubuntu, docker só amd64, nenhum artefato
-#   main       matriz completa, multi-arch, artefatos que viram release
-#
-# O que se perde: quebra de empacotamento específica de macOS/Windows só
-# aparece ao promover. É o preço aceito — a matriz completa continua guardando
-# a main, que é de onde sai release.
+# ── O QUE RODA ONDE, E POR QUÊ ───────────────────────────────────────────────
+# O repositório é público, então os minutos de macOS e Windows não são cobrados.
+# O desktop em Rust é testado no Linux e empacotado + aberto nos três sistemas
+# em todo PR e push; a publicação (artefatos, GitHub Release e imagem multi-arch
+# no GHCR) continua restrita à main.
 on:
   pull_request:
     branches: [dev, main]
@@ -32,6 +24,9 @@ on:
     branches: [dev, main]
     paths-ignore: ['**.md']
   workflow_dispatch:
+
+env:
+  RUSTUP_TOOLCHAIN: 1.101.0
 
 jobs:
   # Nada se empacota nem se publica sem passar por aqui. Até 25/12/2026 a suíte
@@ -51,10 +46,34 @@ jobs:
       - run: bun run lint
       - run: bun run test
 
-  # A imagem roda o servidor em Rust, então ela espera os testes dele também.
+  # A imagem e o desktop embutem o servidor em Rust, então esperam os testes dele.
   rust:
     needs: check
     uses: ./.github/workflows/rust.yml
+
+  desktop-check:
+    name: rust desktop
+    needs: check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+          key: desktop-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('desktop/Cargo.lock') }}
+      - run: >
+          sudo apt-get update && sudo apt-get install --no-install-recommends --yes
+          libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev
+          libxkbcommon-x11-dev
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
 
   docker:
     name: docker image
@@ -143,17 +162,18 @@ jobs:
           # Quem hospeda escolhe entre as duas, e a escolha é sobre atualizar.
           tags: ${{ github.ref == 'refs/heads/main' && format('{0}:{1},{0}:latest', steps.image.outputs.repo, steps.image.outputs.version) || '' }}
 
-  electron:
-    name: electron (${{ matrix.os }})
-    needs: check
+  desktop:
+    name: desktop (${{ matrix.os }})
+    needs: [check, rust, desktop-check]
     strategy:
       fail-fast: false
-      # Fora da main empacota só no ubuntu (1x). macOS custa 10x e Windows 2x,
-      # e o que eles validam a mais é empacotamento por plataforma — que a main
-      # ainda cobre, antes de qualquer release sair.
       matrix:
-        os: ${{ github.ref == 'refs/heads/main' && fromJSON('["macos-latest", "windows-latest", "ubuntu-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: server
     steps:
       - name: checkout watchpile-server
         uses: actions/checkout@v4
@@ -172,68 +192,81 @@ jobs:
           path: client
 
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: install client dependencies
         working-directory: client
         run: bun install --frozen-lockfile
 
-      - name: install server dependencies
-        working-directory: server
-        run: bun install --frozen-lockfile
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 
-      # O instalador embute o servidor em Node, que guarda literais vazios no
-      # repositório. Este passo os preenche antes de empacotar, só na main, e o log
-      # diz pelo NOME qual secret faltou. Ver o cabeçalho de
-      # `providers.embedded.ts`.
-      - name: embed provider credentials
-        if: github.ref == 'refs/heads/main'
-        working-directory: server
+      - if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install --no-install-recommends --yes
+          libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev
+          libxkbcommon-x11-dev mesa-vulkan-drivers xvfb
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-packager*
+          key: desktop-tools-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('server/desktop/Cargo.lock') }}
+
+      # Na main o binário carrega as chaves embarcadas de provedor, então o
+      # `target/release` não vai para o cache compartilhado entre branches.
+      - if: github.ref != 'refs/heads/main'
+        uses: actions/cache@v4
+        with:
+          path: server/desktop/target/release
+          key: desktop-release-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('server/desktop/Cargo.lock') }}
+
+      - run: command -v cargo-packager || cargo install cargo-packager --version 0.11.8 --locked
+
+      # As chaves embarcadas entram na compilação do servidor em Rust. Só na main,
+      # porque é o único lugar que publica. Secret ausente não derruba nada: a
+      # instalação pede a própria chave em Settings.
+      - name: build desktop package
         env:
-          EMBED_TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          EMBED_MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
-        run: node scripts/embed-credentials.mjs
+          EMBED_TMDB_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.TMDB_API_KEY || '' }}
+          EMBED_MAL_CLIENT_ID: ${{ github.ref == 'refs/heads/main' && secrets.MAL_CLIENT_ID || '' }}
+        run: node desktop/package.mjs
 
-      # builda o client, compila o wrapper, copia migrations e empacota —
-      # electron-builder detecta a plataforma do runner e recompila
-      # better-sqlite3 pro ABI do Electron sozinho (mesmo script do dev local,
-      # server/scripts/prepare-electron-dist.mjs + package.json "electron:build").
-      # O canal (preview/dev, stable/main) e a pasta por plataforma são
-      # resolvidos dentro de electron-builder.config.mjs a partir de
-      # GITHUB_REF_NAME — daí sai builds/<mac|windows|linux>/<preview|stable>/.
-      - name: build electron package
-        working-directory: server
-        run: bun run electron:build
-
-      - name: resolve channel
-        id: channel
-        shell: bash
+      - name: open it (macOS)
+        if: runner.os == 'macOS'
         run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "name=stable" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=preview" >> "$GITHUB_OUTPUT"
-          fi
+          hdiutil attach -nobrowse -mountpoint /tmp/watchpile desktop/target/package/*.dmg
+          codesign --verify --strict /tmp/watchpile/Watchpile.app
+          node desktop/smoke.mjs /tmp/watchpile/Watchpile.app/Contents/MacOS/watchpile
 
-      # exatamente <plataforma>/<canal>/<arquivo> -- ** pegaria também os
-      # binários soltos dentro de win-unpacked/ (Watchpile.exe, elevate.exe),
-      # que não são instaladores e não deviam virar asset de release.
+      - name: open it (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node desktop/smoke.mjs "$(ls "$PWD"/desktop/target/package/*.AppImage)" --appimage-extract-and-run
+
+      # Por cima do app em Electron, que é o que quem atualiza tem instalado.
+      - name: install it over the Electron app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./desktop/replace-electron.ps1
+
       # Só na main. Fora dela ninguém baixa esses instaladores, e eram eles
-      # que enchiam a cota de armazenamento até o upload começar a falhar.
+      # que enchiam a cota de armazenamento do Actions.
       - name: upload artifact
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: watchpile-${{ steps.channel.outputs.name }}-${{ matrix.os }}
-          path: |
-            server/builds/*/*/*.dmg
-            server/builds/*/*/*.exe
-            server/builds/*/*/*.AppImage
+          name: watchpile-stable-${{ matrix.os }}
+          path: server/desktop/target/package/Watchpile*.*
           if-no-files-found: error
           retention-days: 7
 
   publish-release:
     name: publish GitHub release (main only)
-    needs: electron
+    needs: desktop
     # `push` OU `workflow_dispatch`, e o segundo entrou em 08/09/2026.
     #
     # A condição existia pra impedir que um run de PR criasse release, e fazia

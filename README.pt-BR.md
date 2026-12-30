@@ -11,7 +11,7 @@ espírito de Yamtrack, Trakt e Suwayomi. Um servidor, múltiplos clientes: este
 repositório expõe uma API HTTP documentada (`openapi.json`) e, por padrão,
 também serve o cliente web oficial.
 
-> **Estado atual: `v0.3.0`, uma versão pública de teste.** Há imagem
+> **Estado atual: `v0.4.0`, uma versão pública de teste.** Há imagem
 > publicada e instaladores prontos — as seções abaixo abrem por eles, e o build
 > a partir do código-fonte continua documentado logo em seguida.
 >
@@ -44,14 +44,14 @@ separado — o SQLite é um arquivo no volume.
 
 ```bash
 docker run -d --name watchpile -p 3210:3210 -v ./data:/data \
-  ghcr.io/digit4w/watchpile:0.3.0
+  ghcr.io/digit4w/watchpile:0.4.0
 ```
 
 Ou baixe só o `compose.yaml` deste repositório e troque `build: .` por
-`image: ghcr.io/digit4w/watchpile:0.3.0`. **Não precisa clonar nada** — a
+`image: ghcr.io/digit4w/watchpile:0.4.0`. **Não precisa clonar nada** — a
 imagem já traz o cliente web embutido.
 
-**Duas tags, e a escolha é sobre atualizar:** `:0.3.0` é o que se fixa num
+**Duas tags, e a escolha é sobre atualizar:** `:0.4.0` é o que se fixa num
 `compose.yaml` que não pode mudar sozinho; `:latest` acompanha. Enquanto o
 projeto estiver em `0.x`, `:latest` pode trazer mudança que quebra — ver o
 aviso lá em cima.
@@ -101,9 +101,10 @@ não pode mudar sozinho, e `:latest` se você quiser acompanhar.
 
 ### Desktop (Windows, macOS, Linux)
 
-App Electron — mesma API, mesmo cliente web, empacotados como aplicativo
-nativo. Sem terminal, sem Docker: primeiro admin é criado num wizard na
-primeira abertura.
+Um app nativo em Rust (GPUI) com o servidor e o cliente web embutidos num
+programa só. Sem terminal, sem Docker: o primeiro admin é criado num wizard na
+primeira abertura, e ligar o acesso remoto em `Settings → Network` entrega o
+cliente web para o celular ou outro computador na mesma rede.
 
 Baixe da [página de Releases](https://github.com/Digit4w/watchpile-server/releases)
 e instale como qualquer outro app:
@@ -119,11 +120,11 @@ SmartScreen avisa que o publicador é desconhecido (*Mais informações → Exec
 assim mesmo*); no macOS o app não abre com duplo-clique — **botão direito →
 Abrir**, uma vez.
 
-**Atualizar é rodar o instalador novo por cima.** Ele reconhece a instalação
-existente e a substitui, e **o seu banco sobrevive** porque não mora na pasta
-de instalação: ele fica em `%APPDATA%\Watchpile` no Windows e no
-`~/Library/Application Support/Watchpile` no macOS. Não há atualização
-automática — você precisa saber que saiu versão nova.
+**Atualizar acontece por `Settings → Updates`, ou rodando o instalador novo por
+cima.** Ele substitui a instalação anterior (inclusive instalações antigas do
+Electron no Windows) e **o seu banco sobrevive** porque não mora na pasta de
+instalação: ele fica em `%APPDATA%\Watchpile` no Windows e em
+`~/Library/Application Support/Watchpile` no macOS.
 
 > **Não instale uma versão mais ANTIGA por cima de uma mais nova.** O
 > instalador aceita sem reclamar, e o app quebra depois: as migrations já
@@ -133,23 +134,23 @@ automática — você precisa saber que saiu versão nova.
 <summary><b>Rodar ou empacotar a partir do código-fonte</b></summary>
 
 Os dois repositórios precisam estar lado a lado (`watchpile-server/` e
-`watchpile-client/` na mesma pasta pai):
+`watchpile-client/` na mesma pasta pai), com Rust e Bun instalados:
 
 ```bash
 git clone https://github.com/Digit4w/watchpile-server.git
 git clone https://github.com/Digit4w/watchpile-client.git
-cd watchpile-server && bun install
+cd watchpile-client && bun install && cd ../watchpile-server
 ```
 
-- **Modo dev**, janela recarrega ao mudar código do server: `bun run electron:dev`
+- **Modo dev** (salva os dados em `Watchpile Dev` para não tocar na sua
+  biblioteca): `cargo run --manifest-path desktop/Cargo.toml`
 - **Pacote de verdade**, o mesmo artefato que o CI produz:
-  `bun run electron:build` — builda o client, empacota, e deixa o instalador
-  em `builds/<mac|windows|linux>/<preview|stable>/`
+  `cargo install cargo-packager --version 0.11.8 --locked` (uma vez) e
+  `node desktop/package.mjs` — builda o client web, compila em release e deixa o
+  instalador em `desktop/target/package/`
 
-Ele builda só para o sistema operacional em que você o roda —
-`better-sqlite3` é módulo nativo, não dá pra cross-compilar de forma
-confiável. `.github/workflows/build.yml` cobre os três SOs via matriz do
-GitHub Actions.
+Ele builda para o sistema operacional em que você o roda.
+`.github/workflows/build.yml` cobre os três SOs via matriz do GitHub Actions.
 
 **Um pacote buildado por você não traz as chaves de provedor embarcadas** —
 elas entram a partir de secrets do CI, e sem elas a instalação pede a sua
