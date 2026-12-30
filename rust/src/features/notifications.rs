@@ -297,12 +297,13 @@ fn reconcile(connection: &mut Connection, log: &Log, user: &User) -> Result<()> 
     let mut still_true = Vec::new();
     for condition in conditions {
         let key = format!("instance:{}:{}", condition.kind, condition.subject);
-        // Sem o `NOT EXISTS` cada leitura do sino gastaria um id.
+        // Sem o `NOT EXISTS` cada leitura do sino gastaria um id; olhar também as
+        // dispensadas impede que um aviso dispensado volte como não lido enquanto a
+        // condição continua valendo.
         transaction.execute(
             "INSERT INTO notifications (audience, severity, kind, params, dedupe_key)
              SELECT 'instance', ?1, ?2, ?3, ?4
-              WHERE NOT EXISTS (SELECT 1 FROM notifications
-                                 WHERE dedupe_key = ?4 AND dismissed_at IS NULL)",
+              WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE dedupe_key = ?4)",
             (condition.severity, condition.kind, condition.params, &key),
         )?;
         still_true.push(key);

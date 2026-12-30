@@ -607,19 +607,20 @@ describe('reconciliação de condições de instância', () => {
     expect(history[0].dismissed).toBe(true)
   })
 
-  it('brings the condition back when it becomes true again', async () => {
+  it('stays dismissed while the condition is still true', async () => {
     const cookie = await signUpAdmin('fernando')
     serve('igdb', 'game')
-    await list(cookie)
-    db.delete(mediaTypeProviders).run()
-    await list(cookie)
+    const first = (await (await list(cookie)).json()).notifications[0]
+    await dismiss(cookie, first.id)
 
-    serve('igdb', 'game')
-
-    expect((await (await list(cookie)).json()).notifications).toHaveLength(1)
+    expect((await (await list(cookie)).json()).notifications).toEqual([])
+    expect(await (await unread(cookie)).json()).toEqual({
+      count: 0,
+      severity: null,
+    })
     expect(
       (await (await list(cookie, '?include=all')).json()).notifications,
-    ).toHaveLength(2)
+    ).toHaveLength(1)
   })
 
   /**

@@ -163,23 +163,20 @@ function reconcileUpdate(): void {
   checkIfStale()
 
   const state = updateState()
-  const open = new Set(store.openKeys(UPDATE_PREFIX))
 
   const keys: string[] = []
   if (state.enabled && state.updateAvailable && state.latest) {
     const key = dedupeKey('instance', 'update-available', state.latest)
     keys.push(key)
 
-    if (!open.has(key)) {
-      store.emit({
-        audience: 'instance',
-        /** Nada está quebrado: o degrau neutro, como `import-finished`. */
-        severity: 'info',
-        kind: 'update-available',
-        params: { version: state.latest, url: state.latestUrl ?? '' },
-        dedupeKey: key,
-      })
-    }
+    store.emitOnce({
+      audience: 'instance',
+      /** Nada está quebrado: o degrau neutro, como `import-finished`. */
+      severity: 'info',
+      kind: 'update-available',
+      params: { version: state.latest, url: state.latestUrl ?? '' },
+      dedupeKey: key,
+    })
   }
 
   store.dismissResolved(UPDATE_PREFIX, keys)
@@ -187,24 +184,11 @@ function reconcileUpdate(): void {
 
 function reconcileProviders(): void {
   const conditions = conditionsOf(readProviders())
-  const already = new Set(store.openKeys(PREFIX))
 
   for (const condition of conditions) {
     const key = dedupeKey('instance', condition.kind, condition.subject)
-    /**
-     * Pular o que já está aberto é economia com um motivo visível: em SQLite o
-     * `onConflictDoNothing` **consome o autoincrement mesmo sem inserir**, e
-     * isto roda em toda leitura de admin. Sem o `if`, os ids saltavam de quatro
-     * em quatro entre duas notificações de verdade — visto rodando.
-     *
-     * Quem garante a unicidade continua sendo o índice, não este `if`: duas
-     * requisições concorrentes passariam as duas por aqui.
-     */
-    if (already.has(key)) {
-      continue
-    }
 
-    store.emit({
+    store.emitOnce({
       audience: 'instance',
       severity: 'warning',
       kind: condition.kind,
