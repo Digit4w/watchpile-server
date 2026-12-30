@@ -3842,3 +3842,257 @@ fn the_sidebar_gives_its_room_to_the_library(cx: &mut TestAppContext) {
     assert!(!crate::prefs::Prefs::load(&client.data_dir).sidebar_collapsed);
     backend.close().unwrap();
 }
+
+/// Um feed falso do GitHub e um servidor de arquivo que segura a segunda metade até ser
+/// liberado, para conferir a barra, o polling e a troca de estado na tela.
+struct FakeRelease {
+    feed: String,
+    assets: std::sync::Arc<std::sync::Mutex<serde_json::Value>>,
+    release_rest: std::sync::Arc<std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>>,
+}
+
+impl FakeRelease {
+    fn start(first: &'static [u8], second: &'static [u8], with_length: bool) -> Self {
+        use std::io::Read as _;
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex, mpsc};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        let named = |name: &str| {
+            json!({
+                "name": name,
+                "browser_download_url": format!("http://{at}/file"),
+            })
+        };
+        let all_assets = json!([
+            named("W-arm64.dmg"),
+            named("W-x64.dmg"),
+            named("W-arm64.exe"),
+            named("W-x64.exe"),
+            named("W-arm64.AppImage"),
+            named("W-x64.AppImage"),
+        ]);
+        let assets = Arc::new(Mutex::new(all_assets));
+        let release_rest: Arc<Mutex<Option<mpsc::Sender<()>>>> = Arc::new(Mutex::new(None));
+        let (assets_bg, rest_bg) = (Arc::clone(&assets), Arc::clone(&release_rest));
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if req.starts_with("GET /releases") {
+                    let body = json!([{
+                        "tag_name": "v99.0.0",
+                        "html_url": "https://example.com/v99",
+                        "assets": *assets_bg.lock().unwrap(),
+                    }])
+                    .to_string();
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(body.as_bytes());
+                } else if req.starts_with("GET /file") {
+                    let (tx, rx) = mpsc::channel();
+                    *rest_bg.lock().unwrap() = Some(tx);
+                    let len = first.len() + second.len();
+                    let head = if with_length {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+                        )
+                    } else {
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_owned()
+                    };
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(first);
+                    let _ = stream.flush();
+                    std::thread::spawn(move || {
+                        if rx.recv_timeout(Duration::from_secs(10)).is_ok() {
+                            let _ = stream.write_all(second);
+                            let _ = stream.flush();
+                        }
+                    });
+                }
+            }
+        });
+        Self {
+            feed: format!("http://{at}/releases"),
+            assets,
+            release_rest,
+        }
+    }
+
+    fn finish_file(&self) {
+        for _ in 0..200 {
+            if let Some(tx) = self.release_rest.lock().unwrap().take() {
+                let _ = tx.send(());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("file download never started");
+    }
+}
+
+fn signed_in_with_updates(
+    dir: &TempDir,
+    feed: String,
+    installer: Option<watchpile_server::api::Installer>,
+    cx: &mut TestAppContext,
+) -> (Backend, Client) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        theme::init(cx);
+    });
+    let database = dir.0.join("watchpile.db");
+    let backend = Backend::start_configured(
+        |name| match name {
+            "WATCHPILE_DB_PATH" => database.to_str().map(str::to_owned),
+            "LOG_LEVEL" => Some("silent".to_owned()),
+            _ => None,
+        },
+        |config| {
+            config.update_feed = feed;
+            config.installer = installer;
+        },
+    )
+    .unwrap();
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute(
+            "UPDATE settings SET update_check_enabled = 1, update_latest_version = 'v99.0.0',
+                    update_latest_url = 'https://example.com/v99', update_checked_at = unixepoch()",
+            [],
+        )
+        .unwrap();
+    let client = Client::new(&backend.origin(), &backend.data_dir);
+    client
+        .create_admin(&Credentials {
+            username: "ana".into(),
+            password: "senha-inventada".into(),
+        })
+        .unwrap();
+    let types = client.media_types().unwrap();
+    let keep: Vec<_> = types.into_iter().map(|info| info.slug).collect();
+    client.configure("en", &keep).unwrap();
+    (backend, client)
+}
+
+#[gpui_kit::test]
+fn downloads_and_installs_a_newer_version(cx: &mut TestAppContext) {
+    use watchpile_server::api::Installer;
+    let dir = TempDir::new("update-install");
+    let fake = FakeRelease::start(b"hello", b"world", true);
+    let (applied_tx, applied_rx) = std::sync::mpsc::channel();
+    let hint = "Watchpile will close and reopen.";
+    let installer = Installer::new(hint, move |file| {
+        applied_tx.send(std::fs::read(file)?).ok();
+        Ok(())
+    });
+    let (backend, _client) = signed_in_with_updates(&dir, fake.feed.clone(), Some(installer), cx);
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Updates", cx));
+
+    // Estado inicial: botão de baixar, dica da plataforma vinda do servidor e link das notas.
+    update(window, cx, |window, cx| {
+        assert_eq!(told(window, "verdict"), "Watchpile v99.0.0 is available.");
+        assert_eq!(told(window, "install-hint"), hint);
+        assert!(window.try_find("install-update").is_none());
+        assert_ne!(window.find("download-update").disabled(), Some(true));
+        window.click("release", cx);
+    });
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/v99"));
+
+    // Baixando: a barra mostra a porcentagem, o texto diz os dois tamanhos, e os outros
+    // controles da seção não somem.
+    update(window, cx, |window, cx| window.click("download-update", cx));
+    until(window, cx, |window| {
+        says(window, "download-progress", "5 bytes of 10 bytes")
+    });
+    update(window, cx, |window, _| {
+        let bar = window.find("download-bar");
+        assert_eq!(bar.role(), Some(Role::ProgressIndicator));
+        assert_eq!(bar.numeric_value(), Some(50.));
+        assert!(window.try_find("download-update").is_none());
+        assert!(window.try_find("install-update").is_none());
+        assert!(window.try_find("check-updates").is_some());
+        assert!(window.try_find("daily-check").is_some());
+    });
+
+    // Terminando o download: aparece o botão de instalar e a barra some.
+    fake.finish_file();
+    until(window, cx, |window| {
+        window.try_find("install-update").is_some()
+    });
+    update(window, cx, |window, cx| {
+        assert!(window.try_find("download-bar").is_none());
+        assert_eq!(told(window, "install-hint"), hint);
+        window.click("install-update", cx);
+    });
+    let installed = applied_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(installed, b"helloworld");
+    // Depois de aceitar a instalação o botão fica travado até o app fechar.
+    update(window, cx, |window, _| {
+        assert_eq!(window.find("install-update").disabled(), Some(true));
+    });
+    backend.close().unwrap();
+}
+
+#[gpui_kit::test]
+fn explains_download_failures_and_recovers_from_a_missing_installer(cx: &mut TestAppContext) {
+    use crate::copy::settings::updates as copy;
+    use watchpile_server::api::{DownloadFailure, Installer};
+    let dir = TempDir::new("update-failures");
+    let fake = FakeRelease::start(b"hello", b"world", false);
+    // Primeiro sem arquivo para esta máquina.
+    let saved_assets = std::mem::replace(&mut *fake.assets.lock().unwrap(), json!([]));
+    let installer = Installer::new("Close and reopen.", |_| Ok(()));
+    let (backend, _client) = signed_in_with_updates(&dir, fake.feed.clone(), Some(installer), cx);
+    let window = open(&backend, cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    update(window, cx, |window, cx| window.click("nav-settings", cx));
+    update(window, cx, |window, cx| window.click("Updates", cx));
+
+    update(window, cx, |window, cx| window.click("download-update", cx));
+    until(window, cx, |window| {
+        says(
+            window,
+            "download-error",
+            copy::failed(Some(DownloadFailure::NoAsset)),
+        )
+    });
+    update(window, cx, |window, _| {
+        assert!(window.try_find("download-update").is_some());
+        assert!(window.try_find("release").is_some());
+    });
+
+    // Agora com arquivo, mas sem Content-Length: barra indeterminada e só o quanto já veio.
+    *fake.assets.lock().unwrap() = saved_assets;
+    update(window, cx, |window, cx| window.click("download-update", cx));
+    until(window, cx, |window| {
+        says(window, "download-progress", "5 bytes downloaded")
+    });
+    update(window, cx, |window, _| {
+        let bar = window.find("download-bar");
+        assert_eq!(bar.role(), Some(Role::ProgressIndicator));
+        assert_eq!(bar.numeric_value(), None);
+    });
+
+    fake.finish_file();
+    until(window, cx, |window| {
+        window.try_find("install-update").is_some()
+    });
+
+    // Se o instalador sumiu do disco antes do clique, avisa e volta a oferecer o download.
+    std::fs::remove_dir_all(dir.0.join("updates")).unwrap();
+    update(window, cx, |window, cx| window.click("install-update", cx));
+    update(window, cx, |window, _| {
+        assert_eq!(told(window, "updates-error"), copy::NOT_INSTALLED);
+        assert!(window.try_find("install-update").is_none());
+        assert!(window.try_find("download-update").is_some());
+    });
+    backend.close().unwrap();
+}

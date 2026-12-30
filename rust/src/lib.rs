@@ -21,7 +21,13 @@ use tokio::net::TcpListener;
 
 use config::Config;
 use db::Db;
-use features::{art, import::jobs, network, providers::outbound::Outbound};
+use features::{
+    art,
+    import::jobs,
+    network,
+    providers::outbound::Outbound,
+    updates::download::{self, Downloading},
+};
 use log::{Level, Log};
 
 pub const VERSION: &str = env!("WATCHPILE_VERSION");
@@ -39,6 +45,7 @@ pub struct Inner {
     session_secret: String,
     outbound: Outbound,
     filling: art::Filling,
+    downloading: Downloading,
 }
 
 impl Deref for App {
@@ -66,6 +73,7 @@ impl Server {
             config.log_files,
         )
         .with_context(|| format!("cannot write logs to {}", config.log_dir.display()))?;
+        download::clear_leftovers(&config);
         let db = Db::open(&config.db_path)?;
         db.run(|connection| Ok(jobs::close_interrupted(connection)?))
             .await?;
@@ -97,6 +105,7 @@ impl Server {
             session_secret,
             outbound: Outbound::new()?,
             filling: art::Filling::default(),
+            downloading: Downloading::default(),
         }));
         let service = ServiceExt::<Request>::into_make_service(http::service(app.clone()));
         // `axum::serve` não termina sozinho: erro de conexão ele trata e segue.

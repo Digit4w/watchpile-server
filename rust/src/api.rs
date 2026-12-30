@@ -31,7 +31,11 @@ pub use crate::{
         setup,
         storage::{Cleared, Storage},
         titles::{Details, Units},
-        updates::Updates,
+        updates::{
+            Updates,
+            download::{Download, Failure as DownloadFailure, State as DownloadState},
+            installer::Installer,
+        },
     },
     session::User,
 };
