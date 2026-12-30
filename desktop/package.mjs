@@ -6,8 +6,17 @@
  * tem ele instalado procura por eles, e é assim que essa pessoa chega a este app.
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync, renameSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 
 const here = import.meta.dirname
 const read = (path) => readFileSync(join(here, path), 'utf8')
@@ -73,9 +82,37 @@ function run(command, args, cwd = here) {
   if (status !== 0) process.exit(status ?? 1)
 }
 
+// O `cargo-packager` 0.11.8 grava o `AppRun` no cache com modo 0764, que vira 0744 ao
+// copiar, e o `appimagetool` atual recusa empacotar sem permissão de execução para todos.
+// Baixar antes com 0755 faz ele reaproveitar o arquivo pronto.
+async function ensureAppRun() {
+  const xdg = process.env.XDG_CACHE_HOME
+  const cache = xdg && isAbsolute(xdg) ? xdg : join(homedir(), '.cache')
+  const dir = join(cache, '.cargo-packager', 'AppImage')
+  const file = join(dir, 'AppRun-x86_64')
+  if (!existsSync(file)) {
+    const url =
+      'https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64'
+    const res = await fetch(url)
+    if (!res.ok) {
+      throw new Error(`failed to download AppRun (${res.status})`)
+    }
+    mkdirSync(dir, { recursive: true })
+    const part = `${file}.part`
+    writeFileSync(part, Buffer.from(await res.arrayBuffer()))
+    chmodSync(part, 0o755)
+    renameSync(part, file)
+  } else {
+    chmodSync(file, 0o755)
+  }
+}
+
 run('bun', ['run', 'build'], join(here, '../../client'))
 run('cargo', ['build', '--release', '--locked'])
 rmSync(out, { recursive: true, force: true })
+if (process.platform === 'linux') {
+  await ensureAppRun()
+}
 run('cargo', ['packager', '--config', JSON.stringify(config)])
 renameSync(join(out, made[process.platform]), join(out, kind.name))
 console.log(join(out, kind.name))
