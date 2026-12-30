@@ -37,9 +37,9 @@ jobs:
     name: lint and test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
@@ -59,9 +59,9 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -86,7 +86,7 @@ jobs:
       packages: write
     steps:
       - name: checkout watchpile-server
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: server
 
@@ -94,7 +94,7 @@ jobs:
       # mais desatualizada. dev/main daqui seguem o mesmo alvo de integração
       # que disparou este build (base_ref no PR, ref_name no push).
       - name: checkout watchpile-client
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ github.repository_owner }}/watchpile-client
           ref: ${{ github.base_ref || github.ref_name }}
@@ -114,9 +114,9 @@ jobs:
 
       # QEMU só quando há arm64: o servidor compila sem emulação, mas a etapa
       # final instala pacotes dentro da imagem da outra arquitetura.
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
         if: github.ref == 'refs/heads/main'
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       # O nome do pacote no GHCR tem que ser MINÚSCULO, e o dono do repositório
       # nem sempre é. Resolver isto no shell é o que faz o workflow seguir o
@@ -131,7 +131,7 @@ jobs:
 
       - name: log in to GHCR
         if: github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -140,7 +140,7 @@ jobs:
       # Fora da main o passo é o de sempre: BUILDA e não publica. É ele que faz
       # todo PR provar que o Dockerfile continua de pé sem gastar registro.
       - name: build image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         env:
           EMBED_TMDB_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.TMDB_API_KEY || '' }}
           EMBED_MAL_CLIENT_ID: ${{ github.ref == 'refs/heads/main' && secrets.MAL_CLIENT_ID || '' }}
@@ -176,7 +176,7 @@ jobs:
         working-directory: server
     steps:
       - name: checkout watchpile-server
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: server
 
@@ -184,7 +184,7 @@ jobs:
       # mais desatualizada. dev/main daqui seguem o mesmo alvo de integração
       # que disparou este build (base_ref no PR, ref_name no push).
       - name: checkout watchpile-client
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ github.repository_owner }}/watchpile-client
           ref: ${{ github.base_ref || github.ref_name }}
@@ -192,7 +192,7 @@ jobs:
           path: client
 
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -208,7 +208,7 @@ jobs:
           libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev
           libxkbcommon-x11-dev mesa-vulkan-drivers xvfb
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -218,7 +218,7 @@ jobs:
       # Na main o binário carrega as chaves embarcadas de provedor, então o
       # `target/release` não vai para o cache compartilhado entre branches.
       - if: github.ref != 'refs/heads/main'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: server/desktop/target/release
           key: desktop-release-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('server/desktop/Cargo.lock') }}
@@ -257,7 +257,7 @@ jobs:
       # que enchiam a cota de armazenamento do Actions.
       - name: upload artifact
         if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: watchpile-stable-${{ matrix.os }}
           path: server/desktop/target/package/Watchpile*.*
@@ -286,7 +286,7 @@ jobs:
       contents: write
     steps:
       - name: checkout watchpile-server
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: server
 
@@ -294,7 +294,7 @@ jobs:
       # cada leg da matriz do job "electron" já rodou com CHANNEL=stable
       # aqui, porque este job só dispara em push na main.
       - name: download platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: watchpile-stable-*
           path: dist-release
@@ -315,7 +315,7 @@ jobs:
         run: echo "name=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           files: dist-release/**/*
